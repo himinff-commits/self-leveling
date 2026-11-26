@@ -1,0 +1,2265 @@
+import { command, progressView, trend } from "./command.mjs";
+import {
+  node,
+  action,
+  icon,
+  crest,
+  meter,
+  ring,
+  strengthPanel,
+  records,
+  metric,
+} from "./interface.mjs";
+import { renderTransformation, activeProject } from "./transformation.mjs";
+import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
+import {
+  schedule,
+  readiness,
+  session,
+  progression,
+  estimateMax,
+  volume,
+  nutrition,
+  calories,
+  weekMean,
+  calorieReview,
+  achievements,
+  isoDay,
+  shiftDay,
+  withBaseline,
+  projectPrograms,
+  BW_SWAPS,
+  paceFromIntake,
+  streak,
+  SIDE_QUESTS,
+  QUEST_XP,
+  suggestTargets,
+  BASELINE_LIFTS,
+} from "./engine.mjs";
+import { phaseNames, phaseReview } from "./phases.mjs";
+import {
+  exercises,
+  loadText,
+  muscleLabel,
+  bodyweightIds,
+} from "./exercises.mjs";
+import { exerciseArt } from "./art.mjs";
+import { hunterProfile, BUILDS, bodyweightBest } from "./rank.mjs";
+import { references } from "./evidence.mjs";
+import { fresh, transact, validate } from "./storage.mjs";
+const main = document.querySelector("main"),
+  nav = document.querySelector("nav"),
+  notice = document.querySelector("#message");
+let state = fresh(),
+  page = "home",
+  date = isoDay(),
+  timerEnd = 0,
+  ticker,
+  defaults = {},
+  timerDuration = 120;
+const t = (en, th) => (state.lang === "th" ? th : en);
+const money = () => state.profile?.currency || "TRY";
+const titles = {
+  home: ["Command center", "ศูนย์บัญชาการ"],
+  status: ["Player status", "สถานะผู้เล่น"],
+  training: ["Training", "ฝึกซ้อม"],
+  library: ["Exercise library", "คลังท่าฝึก"],
+  food: ["Nutrition", "โภชนาการ"],
+  recovery: ["Recovery", "การฟื้นตัว"],
+  transformation: ["Transformation", "โปรเจกต์เปลี่ยนแปลง"],
+  progress: ["Progress", "พัฒนาการ"],
+  science: ["Science library", "งานวิจัย"],
+  settings: ["Settings", "ตั้งค่า"],
+};
+let collapsed = false,
+  drawerOpen = false,
+  focusMission = false,
+  workoutTicker;
+// Workout clock survives page changes and reloads during a session (per device, per day).
+const WORKOUT_KEY = "self-leveling-workout";
+function workoutStart() {
+  try {
+    const v = JSON.parse(localStorage.getItem(WORKOUT_KEY) || "null");
+    return v && v.date === date ? v.start : null;
+  } catch {
+    return null;
+  }
+}
+function setWorkoutStart(start) {
+  try {
+    if (start === null) localStorage.removeItem(WORKOUT_KEY);
+    else localStorage.setItem(WORKOUT_KEY, JSON.stringify({ date, start }));
+  } catch {
+    /* storage unavailable: the clock just restarts */
+  }
+}
+const elapsed = (ms) => {
+  const sec = Math.max(0, Math.floor(ms / 1000)),
+    h = Math.floor(sec / 3600),
+    m = Math.floor((sec % 3600) / 60),
+    x = sec % 60;
+  return (
+    (h ? h + ":" + String(m).padStart(2, "0") : String(m)) +
+    ":" +
+    String(x).padStart(2, "0")
+  );
+};
+const days = {
+  upperA: ["Upper A", "ช่วงบน A"],
+  upperB: ["Upper B", "ช่วงบน B"],
+  lowerA: ["Lower A", "ช่วงล่าง A"],
+  lowerB: ["Lower B", "ช่วงล่าง B"],
+  recovery: ["Active recovery", "ฟื้นตัวเบา ๆ"],
+  rest: ["Rest", "พัก"],
+};
+const reasons = {
+  ready: ["Ready for the scheduled session", "พร้อมฝึกตามตาราง"],
+  reduce: ["Reduced sets after check-in", "ลดจำนวนเซตตามการฟื้นตัว"],
+  stop: [
+    "Suspend training. Seek medical assessment for warning symptoms. Seek urgent help for current chest pain, fainting or severe breathing difficulty.",
+    "หยุดฝึกและรับการประเมินทางการแพทย์ หากเจ็บหน้าอก เป็นลม หรือหายใจลำบากรุนแรง ให้ขอความช่วยเหลือฉุกเฉิน",
+  ],
+  unknown: ["Complete the recovery check-in first", "กรอกข้อมูลการฟื้นตัวก่อน"],
+  reassess: [
+    "Persistent decline and poor recovery. Rest and reassess.",
+    "สมรรถนะลดลงต่อเนื่องและฟื้นตัวไม่ดี ควรพักและประเมินใหม่",
+  ],
+  recover: ["Recovery day based on your check-in", "พักฟื้นตามผลประเมิน"],
+};
+const langName = (e) => (state.lang === "th" ? e.nameTh : e.name);
+function el(tag, parent, text, cls) {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
+  parent.append(n);
+  return n;
+}
+function btn(p, label, fn, primary = false) {
+  const b = el("button", p, label, primary ? "primary" : "");
+  b.type = "button";
+  b.onclick = async () => {
+    try {
+      await fn();
+    } catch (e) {
+      notice.textContent = e.message;
+    }
+  };
+  return b;
+}
+function box(parent, title, hero = false) {
+  const b = el("section", parent, undefined, "panel" + (hero ? " hero" : ""));
+  el("h2", b, title);
+  return b;
+}
+const row = (p, s) => el("div", p, s, "row");
+const msg = (p, s) => el("p", p, s, "muted");
+const onDate = (key, d = date) => state[key].filter((x) => x.date === d);
+function go(v) {
+  page = v;
+  drawerOpen = false;
+  focusMission = false;
+  window.scrollTo(0, 0);
+  notice.textContent = "";
+  render();
+}
+function context() {
+  const r = onDate("sets").some((s) => s.pain)
+    ? { mode: "stop", score: null }
+    : readiness(onDate("recovery")[0], state.recovery);
+  const plan = session(
+    date,
+    state.profile.minutes,
+    r,
+    exercises,
+    state.profile.week,
+    { ...(state.bwLifts ? BW_SWAPS : {}), ...(state.swaps?.[date] || {}) },
+    state.phase?.level || 0,
+    activeProject(state).ref,
+  );
+  return { r, plan };
+}
+function currentWeight() {
+  return (
+    [...state.measures]
+      .filter((m) => m.date <= date)
+      .sort((a, b) => b.date.localeCompare(a.date))[0]?.weight ??
+    state.profile.weight
+  );
+}
+function totals(d) {
+  return onDate("meals", d).reduce(
+    (a, m) => ({
+      protein: a.protein + m.protein,
+      kcal: a.kcal + calories(m),
+      cost: a.cost + m.cost,
+    }),
+    { protein: 0, kcal: 0, cost: 0 },
+  );
+}
+function questStreak() {
+  return streak(
+    state.quests.map((q) => q.date),
+    state.profile?.week ?? schedule,
+    date,
+  );
+}
+function xp() {
+  const { bonus } = questStreak();
+  return achievements(
+    [
+      ...new Set(
+        ["meals", "quests", "measures", "sides"].flatMap((k) =>
+          state[k].map((x) => x.date),
+        ),
+      ),
+    ].map((d) => {
+      const sum = totals(d);
+      const quest = onDate("quests", d)[0];
+      return {
+        done: Boolean(quest),
+        kind: quest?.kind,
+        partial: quest?.partial === true,
+        bonus: bonus[d] ?? 0,
+        side: onDate("sides", d).reduce(
+          (a, x) => a + (SIDE_QUESTS[x.kind]?.xp ?? 0),
+          0,
+        ),
+        measure: onDate("measures", d).length > 0,
+        protein: sum.protein >= nutrition(state.profile).protein,
+        calorie:
+          Math.abs(sum.kcal - state.profile.kcal) <= state.profile.kcal * 0.1,
+      };
+    }),
+  );
+}
+const hunterRank = () =>
+  state.profile
+    ? hunterProfile(withBaseline(state, date), date, currentWeight())?.rank
+    : null;
+async function save(fn) {
+  const previous = state.profile ? xp() : null;
+  const previousRank = hunterRank();
+  state = await transact(fn);
+  if (!state.profile && !["library", "science", "home"].includes(page))
+    page = "settings";
+  render();
+  notice.textContent = t("Saved on this device.", "บันทึกบนอุปกรณ์แล้ว");
+  if (state.effects !== false && previous && state.profile) {
+    const now = xp();
+    if (now.xp > previous.xp) {
+      notice.textContent =
+        (now.level !== previous.level
+          ? t("Level advanced", "เลเวลเพิ่ม")
+          : t("Quest complete", "ภารกิจสำเร็จ")) +
+        "  ·  +" +
+        (now.xp - previous.xp) +
+        " XP";
+      notice.classList.remove("celebrate");
+      void notice.clientWidth;
+      notice.classList.add("celebrate");
+    }
+    const rankNow = hunterRank();
+    const order = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
+    if (previousRank && order.indexOf(rankNow) > order.indexOf(previousRank)) {
+      notice.textContent = t(
+        "Hunter rank up · " + previousRank + " → " + rankNow,
+        "แรงค์ฮันเตอร์เพิ่ม · " + previousRank + " → " + rankNow,
+      );
+      notice.classList.remove("celebrate");
+      void notice.clientWidth;
+      notice.classList.add("celebrate");
+    }
+  }
+}
+function record(key, data, unique = false) {
+  const item = { ...data, id: crypto.randomUUID(), date };
+  const beforePR = key === "sets" ? records(state, date)[0]?.id : null;
+
+  return save((s) => {
+    if (unique) s[key] = s[key].filter((x) => x.date !== date);
+    s[key].push(item);
+    if (
+      key === "quests" ||
+      key === "recovery" ||
+      (key === "sets" && item.pain)
+    ) {
+      const record = s.recovery.find((x) => x.date === date);
+      const r = s.sets.some((x) => x.date === date && x.pain)
+        ? { mode: "stop", score: null }
+        : readiness(record, s.recovery);
+      s.decisions ??= [];
+      s.decisions.push({
+        id: crypto.randomUUID(),
+        date,
+        version: 1,
+        trigger: key,
+        recovery: record ? { ...record } : null,
+        mode: r.mode,
+        plan: session(
+          date,
+          s.profile.minutes,
+          r,
+          exercises,
+          s.profile.week,
+          { ...(s.bwLifts ? BW_SWAPS : {}), ...(s.swaps?.[date] || {}) },
+          s.phase?.level || 0,
+          activeProject(s).ref,
+        ),
+      });
+    }
+  }).then(() => {
+    if (state.effects === false) return;
+    const recordNow = key === "sets" ? records(state, date)[0] : null;
+    if (recordNow?.id === item.id && recordNow.id !== beforePR) {
+      notice.textContent =
+        t("Personal record", "สถิติใหม่") +
+        " · " +
+        t(...loadText(item.exercise, item.load)) +
+        " × " +
+        item.reps;
+      notice.classList.add("celebrate");
+    }
+    if (key === "measures" && state.profile) {
+      const { weight, target } = state.profile;
+      if (
+        weight !== target &&
+        (item.weight - target) * Math.sign(target - weight) >= 0 &&
+        !state.measures.some(
+          (m) =>
+            m.id !== item.id &&
+            (m.weight - target) * Math.sign(target - weight) >= 0,
+        )
+      ) {
+        notice.textContent = t("Target weight recorded", "บันทึกน้ำหนักถึงเป้าหมาย");
+        notice.classList.add("celebrate");
+      }
+    }
+  });
+}
+function form(p, title, submit, buttonText) {
+  const b = box(p, title),
+    f = el("form", b),
+    grid = el("div", f, undefined, "fields");
+  const actions = el("div", f, undefined, "actions"),
+    sub = el("button", actions, buttonText || t("Save", "บันทึก"), "primary");
+  sub.type = "submit";
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    sub.disabled = true;
+    const data = {};
+    for (const i of f.elements) {
+      if (!i.name) continue;
+      data[i.name] =
+        i.type === "checkbox"
+          ? i.checked
+          : i.type === "number"
+            ? i.value === ""
+              ? null
+              : i.valueAsNumber
+            : i.value;
+    }
+    try {
+      await submit(data);
+    } catch (err) {
+      notice.textContent = err.message;
+    } finally {
+      sub.disabled = false;
+    }
+  };
+  return grid;
+}
+/** @param {string | number | boolean} [value] */
+function input(
+  p,
+  key,
+  label,
+  type = "text",
+  value = "",
+  min = undefined,
+  max = undefined,
+  optional = false,
+) {
+  const l = el("label", p, label, type === "checkbox" ? "check" : "");
+  const i = el("input", l);
+  i.name = key;
+  i.type = type;
+  if (type === "checkbox") i.checked = !!value;
+  else {
+    i.required = !optional;
+    i.value = value ?? "";
+    if (type === "text") i.maxLength = 100;
+    if (type === "number") {
+      i.step = "any";
+      i.min = min;
+      i.max = max;
+    }
+  }
+  return i;
+}
+const n = (p, k, en, th, v, min, max, opt = false) =>
+  input(p, k, t(en, th), "number", v, min, max, opt);
+function select(p, k, label, options, value) {
+  const l = el("label", p, label),
+    s = el("select", l);
+  s.name = k;
+  for (const [key, name] of options) {
+    const o = el("option", s, name);
+    o.value = key;
+  }
+  if (value != null) s.value = value;
+  return s;
+}
+function uiContext() {
+  return {
+    main,
+    state,
+    t,
+    date,
+    go,
+    xp,
+    context,
+    currentWeight,
+    totals,
+    onDate,
+    days,
+    phaseNames,
+    reasons,
+    save,
+  };
+}
+function render() {
+  clearInterval(ticker);
+  clearInterval(workoutTicker);
+  clearInterval(restTicker);
+  document.documentElement.lang = state.lang;
+  document.body.dataset.page = page;
+  document.body.classList.toggle("collapsed", collapsed);
+  document.body.classList.toggle("drawer-open", drawerOpen);
+  document.body.classList.toggle(
+    "focused",
+    page === "training" && focusMission,
+  );
+  const by = (id) => document.getElementById(id);
+  renderOnboarding({
+    state,
+    t,
+    commit: async (fn) => {
+      state = await transact(fn);
+      return state;
+    },
+    toggleLang: () =>
+      save((s) => {
+        s.lang = s.lang === "en" ? "th" : "en";
+      }),
+    restore: restoreBackup,
+    done: (next) => go(next),
+  });
+  by("language").textContent = t("ไทย", "English");
+  by("connection").textContent = t("LOCAL SYSTEM", "ระบบในเครื่อง");
+  by("today").textContent = new Intl.DateTimeFormat(
+    state.lang === "th" ? "th-TH" : "en-GB",
+    { day: "2-digit", month: "short", year: "numeric" },
+  ).format(new Date(date + "T12:00:00"));
+  by("player-link").textContent = t("Player", "ผู้เล่น");
+  icon(by("player-link"), "user");
+  by("player-link").onclick = () => go(state.profile ? "status" : "settings");
+  for (const [id, key, label, fn] of [
+    ["gear", "settings", t("Open settings", "เปิดตั้งค่า"), () => go("settings")],
+    [
+      "drawer",
+      "menu",
+      t("Module menu", "เมนูโมดูล"),
+      () => {
+        drawerOpen = !drawerOpen;
+        render();
+      },
+    ],
+  ]) {
+    const b = by(id);
+    b.replaceChildren();
+    icon(b, key);
+    b.setAttribute("aria-label", label);
+    b.onclick = fn;
+  }
+  by("drawer").setAttribute("aria-expanded", String(drawerOpen));
+  document.querySelector(".nav-cap").textContent = t("MENU", "เมนู");
+  const idBox = by("hunter-id");
+  idBox.replaceChildren();
+  const hunterNow = state.profile
+    ? hunterProfile(withBaseline(state, date), date, currentWeight())
+    : null;
+  crest(idBox, hunterNow?.rank ?? "E");
+  const idText = el("div", idBox);
+  if (state.profile?.name) el("b", idText, state.profile.name);
+  el("small", idText, t("Hunter rank", "แรงก์ฮันเตอร์"));
+  idBox.title = t("Hunter rank", "แรงก์ฮันเตอร์") + " " + (hunterNow?.rank ?? "—");
+  idBox.onclick = () => go("status");
+  nav.replaceChildren();
+  main.replaceChildren();
+  by("dock").replaceChildren();
+  const links = (parent, key, label) => {
+    const b = btn(parent, "", () => go(key));
+    icon(b, key);
+    el("span", b, label);
+    b.setAttribute("aria-label", t(...titles[key]));
+    b.title = t(...titles[key]);
+    if (key === page) b.setAttribute("aria-current", "page");
+  };
+  for (const [k, pair] of Object.entries(titles)) links(nav, k, t(...pair));
+  for (const [k, en, th] of [
+    ["home", "Home", "หน้าหลัก"],
+    ["training", "Training", "ฝึก"],
+    ["food", "Nutrition", "อาหาร"],
+    ["status", "Status", "สถานะ"],
+    ["recovery", "Recovery", "ฟื้นตัว"],
+  ])
+    links(by("dock"), k, t(en, th));
+  const foot = by("sidebar-foot");
+  foot.replaceChildren();
+  const fold = btn(
+    foot,
+    t(collapsed ? "Expand" : "Collapse", collapsed ? "ขยาย" : "ย่อเมนู"),
+    () => {
+      collapsed = !collapsed;
+      render();
+    },
+  );
+  icon(fold, "menu");
+  const engine = el("div", foot, "Evolution Engine", "engine-label");
+  icon(engine, "recovery");
+  const head = el("div", main, undefined, "page-head");
+  const group = el("div", head);
+  el("h1", group, t(...titles[page]));
+  if (page === "home") el("small", head, "BECOME YOUR STRONGEST SELF", "motto");
+  if (
+    !state.profile &&
+    !["settings", "science", "library", "home"].includes(page)
+  ) {
+    const prompt = box(main, t("Player setup", "ตั้งค่าผู้เล่น"), true);
+    msg(
+      prompt,
+      t("Save a player profile to use this module.", "บันทึกโปรไฟล์เพื่อใช้โมดูลนี้"),
+    );
+    btn(prompt, t("Set up player", "ตั้งค่าผู้เล่น"), () => go("settings"), true);
+    return;
+  }
+  ({
+    home: () => command(uiContext()),
+    training,
+    food,
+    recovery,
+    status,
+    settings,
+    library,
+    science,
+    transformation: () => renderTransformation(uiContext()),
+    progress: () => progressView(uiContext()),
+  })[page]();
+}
+function recovery() {
+  const info = context().r,
+    now = onDate("recovery")[0];
+  const overview = el("div", main, undefined, "biometrics");
+  const gauge = ring(
+    overview,
+    t("Estimated readiness", "ความพร้อมโดยประมาณ"),
+    info.score,
+    100,
+    "",
+  );
+  gauge.classList.toggle("danger", info.mode === "stop");
+  for (const [label, value] of [
+    [t("Sleep", "เวลานอน"), now ? now.sleep + " h" : "—"],
+    [t("Energy", "พลังงาน"), now ? now.energy + "/10" : "—"],
+    [t("Stress", "ความเครียด"), now ? now.stress + "/10" : "—"],
+    [t("Soreness", "ปวดเมื่อย"), now ? now.soreness + "/10" : "—"],
+    [
+      t("Sleep quality", "คุณภาพการนอน"),
+      now?.quality ? now.quality + "/5" : "—",
+    ],
+  ])
+    metric(overview, label, value);
+  if (info.mode === "stop") el("p", main, t(...reasons.stop), "danger");
+  const trends = box(
+    main,
+    t("Self-reported sleep history", "ประวัติการนอนที่บันทึกเอง"),
+  );
+  trend(
+    trends,
+    state.recovery
+      .filter((x) => x.date <= date)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14)
+      .map((x) => [x.date, x.sleep]),
+    "h",
+    t,
+  );
+
+  const old = onDate("recovery")[0] || {},
+    g = form(main, t("Daily check-in", "ประเมินวันนี้"), (d) =>
+      record("recovery", d, true),
+    );
+  n(
+    g,
+    "quality",
+    "Sleep quality (1–5, optional)",
+    "คุณภาพการนอน (1–5 ไม่บังคับ)",
+    old.quality,
+    1,
+    5,
+    true,
+  );
+  n(g, "sleep", "Sleep (hours)", "เวลานอน (ชม.)", old.sleep, 0, 24);
+  for (const [key, en, th] of [
+    ["energy", "Energy", "พลังงาน"],
+    ["soreness", "Soreness", "ความปวดเมื่อย"],
+    ["stress", "Stress", "ความเครียด"],
+  ])
+    n(g, key, en + " (0–10)", th + " (0–10)", old[key], 0, 10);
+  for (const [k, en, th] of [
+    ["pain", "Abnormal pain or acute injury", "ปวดผิดปกติหรือบาดเจ็บ"],
+    [
+      "warning",
+      "Warning symptom (e.g. chest pain, fainting, fever, dark urine with severe muscle pain)",
+      "มีอาการเตือน เช่น เจ็บหน้าอก เป็นลม ไข้ หรือปวดกล้ามเนื้อรุนแรงร่วมกับปัสสาวะสีเข้ม",
+    ],
+    ["decline", "Recent performance has declined", "สมรรถนะช่วงนี้ลดลง"],
+  ])
+    input(g, k, t(en, th), "checkbox", old[k]);
+  const { r } = context(),
+    p = box(main, t("Recovery decision", "ผลประเมิน"));
+  el("p", p, t(...reasons[r.mode]));
+  const vitals = el("div", main, undefined, "recovery-columns");
+  overview.after(vitals);
+  vitals.append(p, trends);
+  if (r.score !== null)
+    msg(
+      p,
+      r.score +
+        "/100 · " +
+        t("Prototype readiness heuristic", "คะแนนประมาณจากกฎต้นแบบ"),
+    );
+}
+function library() {
+  const bar = el("div", main, undefined, "filter-strip");
+  const q = input(bar, "search", t("Find an exercise", "ค้นหาท่าฝึก"), "search");
+  const filter = (key, trans, label) =>
+    select(bar, key, label, [
+      ["", t("All", "ทั้งหมด")],
+      ...Array.from(
+        new Map(exercises.map((e) => [e[key], t(e[key], e[trans])])).entries(),
+      ),
+    ]);
+  const muscle = select(bar, "primary", t("Muscle group", "กลุ่มกล้ามเนื้อ"), [
+      ["", t("All", "ทั้งหมด")],
+      ...Array.from(
+        new Map(
+          exercises.map((e) => [e.primary, t(e.primaryEn, e.primaryTh)]),
+        ).entries(),
+      ),
+    ]),
+    gear = filter("equipment", "equipmentTh", t("Equipment", "อุปกรณ์"));
+  msg(
+    main,
+    t(
+      "Start and end positions with the working muscles lit: bright = primary, blue = secondary, dashed = stabiliser. Read the setup and technique cues with each image.",
+      "ภาพท่าเริ่มและท่าจบ กล้ามที่เรืองแสงสว่างคือกล้ามหลัก สีน้ำเงินคือกล้ามรอง เส้นประคือกล้ามช่วยพยุง อ่านคำแนะนำการจัดท่าและเทคนิคประกอบทุกท่า",
+    ),
+  );
+  const list = el("div", main, undefined, "exercise-gallery");
+  function draw() {
+    list.replaceChildren();
+    for (const e of exercises.filter(
+      (e) =>
+        (!muscle.value || muscle.value === e.primary) &&
+        (!gear.value || e.equipment === gear.value) &&
+        (e.name + " " + e.nameTh).toLowerCase().includes(q.value.toLowerCase()),
+    )) {
+      const d = el("details", list);
+      const summary = el("summary", d);
+      exerciseArt(summary, e, t, { compact: true });
+      el("small", summary, t(e.primaryEn, e.primaryTh), "kicker");
+      el("strong", summary, langName(e));
+      el("span", summary, t(e.equipment, e.equipmentTh));
+      for (const [title, body] of [
+        [t("Setup", "เตรียมท่า"), t(e.setup, e.setupTh)],
+        [t("Technique", "เทคนิค"), t(e.execution, e.executionTh)],
+        [t("Common errors", "ข้อผิดพลาด"), t(e.errors, e.errorsTh)],
+        [t("Safety", "ความปลอดภัย"), t(e.safety, e.safetyTh)],
+        [
+          t("Secondary muscles", "กล้ามเนื้อรอง"),
+          (state.lang === "th" ? e.secondaryTh : e.secondary).join(", ") || "—",
+        ],
+        [
+          t("Alternatives", "ท่าทดแทน"),
+          e.substitutions
+            .map((id) => langName(exercises.find((x) => x.id === id)))
+            .join(", ") ||
+            t(e.substitutionsText, e.substitutionsTextTh) ||
+            "—",
+        ],
+      ]) {
+        el("h3", d, title);
+        el("p", d, body);
+      }
+      row(
+        d,
+        e.range.join("–") +
+          " " +
+          (e.unit === "seconds" ? t("seconds", "วินาที") : t("reps", "ครั้ง")) +
+          " · " +
+          e.rest +
+          " s",
+      );
+    }
+    if (!list.children.length)
+      msg(list, t("No matching movements.", "ไม่พบท่าที่ตรงกัน"));
+  }
+  q.oninput = draw;
+  muscle.onchange = gear.onchange = draw;
+  draw();
+}
+let restUntil = 0,
+  restTicker;
+/** Close today's training quest; an early finish earns half the reward. */
+async function finishWorkout(complete) {
+  if (
+    !complete &&
+    !confirm(
+      t(
+        "Some planned sets are not logged. Finish now for half the reward?",
+        "ยังบันทึกเซตไม่ครบตามแผน จบตอนนี้จะได้รางวัลครึ่งเดียว ยืนยันไหม",
+      ),
+    )
+  )
+    return;
+  const started = workoutStart();
+  const minutes = started
+    ? Math.min(600, Math.round((Date.now() - started) / 60000))
+    : undefined;
+  focusMission = false;
+  restUntil = 0;
+  setWorkoutStart(null);
+  await record(
+    "quests",
+    {
+      kind: "training",
+      ...(minutes === undefined ? {} : { minutes }),
+      ...(complete ? {} : { partial: true }),
+    },
+    true,
+  );
+}
+function endEarlyButton(p) {
+  const b = btn(
+    p,
+    t("End workout early", "จบการฝึกก่อนครบ") +
+      " · +" +
+      QUEST_XP.training / 2 +
+      " XP",
+    () => finishWorkout(false),
+  );
+  b.classList.add("end-early");
+  return b;
+}
+/** Guided session: one exercise at a time — log the set, rest, next set, next exercise, finish. */
+function focusWorkout(plan, active, finished) {
+  const allDone = plan.items.every((i) => finished(i) >= i.count);
+  const card = box(main, "", true);
+  card.id = "workout-card";
+  card.classList.add("workout-card");
+  if (allDone) {
+    card.querySelector("h2, h3")?.remove();
+    el("h2", card, t("All sets complete", "ทำครบทุกเซตแล้ว"));
+    msg(
+      card,
+      t(
+        "Every planned working set is logged. Finish to claim the reward.",
+        "บันทึกเซตจริงครบตามแผนแล้ว กดจบการฝึกเพื่อรับรางวัล",
+      ),
+    );
+    btn(
+      card,
+      t("Finish workout", "จบการฝึก") + " · +" + QUEST_XP.training + " XP",
+      () => finishWorkout(true),
+      true,
+    ).classList.add("finish-workout");
+    return;
+  }
+  const idx = plan.items.indexOf(active);
+  const e = exercises.find((x) => x.id === active.id);
+  const done = finished(active);
+  const head = card.querySelector("h2, h3");
+  if (head)
+    head.textContent =
+      t("Exercise", "ท่าที่") +
+      " " +
+      (idx + 1) +
+      "/" +
+      plan.items.length +
+      " · " +
+      langName(e);
+  el(
+    "p",
+    card,
+    t("Set", "เซต") +
+      " " +
+      Math.min(done + 1, active.count) +
+      " / " +
+      active.count +
+      " · " +
+      e.range.join("–") +
+      " " +
+      t("reps", "ครั้ง") +
+      " · RIR " +
+      active.rir,
+    "set-target",
+  );
+  exerciseArt(card, e, t, { autoplay: true });
+  const todays = onDate("sets").filter((s) => s.exercise === e.id);
+  const before = state.sets
+    .filter((s) => s.exercise === e.id && s.date < date && !s.warmup)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (restUntil > Date.now()) {
+    const rest = el("div", card, undefined, "rest-phase");
+    el("small", rest, t("Rest", "พัก"));
+    const out = el("strong", rest, "");
+    out.setAttribute("role", "timer");
+    const tick = () => {
+      const left = restUntil - Date.now();
+      if (left <= 0) {
+        clearInterval(restTicker);
+        restUntil = 0;
+        navigator.vibrate?.(200);
+        render();
+        return;
+      }
+      out.textContent = elapsed(left);
+    };
+    tick();
+    restTicker = setInterval(tick, 250);
+    btn(
+      rest,
+      t("Skip rest", "ข้ามการพัก"),
+      () => {
+        restUntil = 0;
+        render();
+      },
+      true,
+    );
+    msg(
+      rest,
+      t("Next", "ถัดไป") +
+        " · " +
+        t("set", "เซต") +
+        " " +
+        Math.min(done + 1, active.count) +
+        "/" +
+        active.count,
+    );
+  } else {
+    const lastLoad = todays.at(-1)?.load ?? before[0]?.load;
+    const g = form(
+      card,
+      t("Log this set", "บันทึกเซตนี้"),
+      async (d) => {
+        const counts = !d.warmup && !d.pain && d.technique;
+        const finishesPlan =
+          counts &&
+          done + 1 >= active.count &&
+          plan.items.every((i) => i === active || finished(i) >= i.count);
+        restUntil =
+          counts && !finishesPlan && !d.pain ? Date.now() + e.rest * 1000 : 0;
+        await record("sets", { ...d, exercise: e.id });
+      },
+      t("Save set", "บันทึกเซต"),
+    );
+    const load = n(
+      g,
+      "load",
+      "Load (kg)",
+      "น้ำหนัก (กก.)",
+      lastLoad ?? "",
+      0,
+      1000,
+    );
+    if (bodyweightIds.has(e.id))
+      msg(
+        g,
+        t(
+          "Added weight only (0 = bodyweight).",
+          "ใส่เฉพาะน้ำหนักถ่วงเพิ่ม (0 = น้ำหนักตัว)",
+        ),
+      );
+    load.inputMode = "decimal";
+    n(g, "reps", "Reps", "จำนวนครั้ง", "", 1, 100).step = 1;
+    n(
+      g,
+      "rir",
+      "Reps left in the tank (RIR)",
+      "ยังทำต่อได้อีกกี่ครั้ง (RIR)",
+      active.rir,
+      0,
+      10,
+    );
+    const more = el("details", g);
+    el("summary", more, t("Warm-up, pain or technique", "วอร์มอัป ปวด หรือท่าไม่ดี"));
+    for (const [k, en, th] of [
+      ["technique", "Technique satisfactory", "เทคนิคดี"],
+      ["pain", "Abnormal pain", "ปวดผิดปกติ"],
+      ["warmup", "Warm-up set", "เซตวอร์มอัป"],
+    ])
+      input(more, k, t(en, th), "checkbox", k === "technique");
+  }
+  if (todays.length)
+    msg(
+      card,
+      t("Today", "วันนี้") +
+        " · " +
+        todays
+          .map((s) => t(...loadText(s.exercise, s.load)) + " × " + s.reps)
+          .join(" · "),
+    );
+  msg(card, state.lang === "th" ? e.executionTh : e.execution);
+  if (onDate("sets").some((s) => !s.warmup)) endEarlyButton(card);
+}
+function training() {
+  const { r, plan } = context();
+  const b = box(
+    main,
+    t("Main quest", "เควสหลัก") + " · " + t(...days[plan.day]),
+    true,
+  );
+  if (focusMission && (!plan.items.length || onDate("quests").length)) {
+    focusMission = false;
+    document.body.classList.remove("focused");
+  }
+  b.classList.add("mission-banner");
+  el("small", b, t(...phaseNames[state.phase?.level ?? 0]), "kicker");
+  el("p", b, t(...reasons[r.mode]), r.mode === "stop" ? "danger" : "");
+  const questKind = ["upperA", "upperB", "lowerA", "lowerB"].includes(plan.day)
+    ? "training"
+    : "recovery";
+  const doneToday = onDate("quests")[0];
+  const run = questStreak();
+  const reward = el("div", b, undefined, "quest-reward");
+  el(
+    "span",
+    reward,
+    t("Reward", "รางวัล") +
+      " +" +
+      QUEST_XP[questKind] +
+      " XP" +
+      (doneToday
+        ? run.bonus[date]
+          ? " · " + t("streak bonus", "โบนัสสตรีค") + " +" + run.bonus[date]
+          : ""
+        : run.current
+          ? " · " +
+            t("streak bonus", "โบนัสสตรีค") +
+            " +" +
+            Math.min(50, 10 * run.current)
+          : ""),
+  );
+  const flame = el("span", reward, undefined, "streak-chip");
+  if (run.current) flame.classList.add("lit");
+  icon(flame, "flame");
+  el(
+    "span",
+    flame,
+    t("Streak", "สตรีค") +
+      " " +
+      run.current +
+      " " +
+      t(run.current === 1 ? "day" : "days", "วัน"),
+  );
+  const started = workoutStart();
+  if (started && !doneToday && plan.items.length) {
+    const clockLine = el("p", b, "", "workout-clock");
+    clockLine.setAttribute("role", "timer");
+    const tick = () => {
+      clockLine.textContent =
+        t("Workout time", "เวลาฝึก") + " " + elapsed(Date.now() - started);
+    };
+    tick();
+    workoutTicker = setInterval(tick, 1000);
+  }
+  const project = activeProject(state);
+  const focus = projectPrograms[project.ref]?.focus;
+  const programLine = el("p", b, "", "muted program-line");
+  programLine.textContent =
+    t("Program", "โปรแกรม") +
+    " · " +
+    project.name +
+    " · " +
+    (focus
+      ? t(
+          focus[0] + ", " + focus[1] + " first",
+          "เน้น" + focus[2] + " " + focus[3] + "ก่อน",
+        )
+      : t("Balanced split", "แบ่งสมดุล"));
+  const programLinks = el("div", b, undefined, "program-links");
+  btn(programLinks, t("Change project", "เปลี่ยนโปรเจกต์"), () =>
+    go("transformation"),
+  );
+  btn(programLinks, t("Edit weekly schedule", "แก้ตารางรายสัปดาห์"), () =>
+    go("settings"),
+  );
+  btn(
+    programLinks,
+    state.bwLifts
+      ? t("Use machines for pulldowns", "กลับไปใช้เครื่องดึง")
+      : t("Main lifts: pull-ups & dips", "ท่าหลัก: ดึงข้อและดิป"),
+    () =>
+      save((s) => {
+        s.bwLifts = !s.bwLifts;
+      }),
+  ).setAttribute("aria-pressed", String(Boolean(state.bwLifts)));
+  const finished = (i) =>
+    onDate("sets").filter(
+      (s) => s.exercise === i.id && !s.warmup && s.technique && !s.pain,
+    ).length;
+  const active =
+    plan.items.find((i) => finished(i) < i.count) || plan.items.at(-1);
+  if (active) {
+    const total = plan.items.reduce((a, i) => a + i.count, 0);
+    const completed = plan.items.reduce(
+      (a, i) => a + Math.min(i.count, finished(i)),
+      0,
+    );
+    row(b, completed + " / " + total + " " + t("working sets", "เซตจริง"));
+    meter(b, completed, total);
+    btn(
+      b,
+      focusMission
+        ? t("Exit focus mode", "ออกจากโหมดฝึก")
+        : t("Start mission", "เริ่มภารกิจ"),
+      () => {
+        focusMission = !focusMission;
+        if (focusMission && !workoutStart()) setWorkoutStart(Date.now());
+        render();
+        if (focusMission)
+          document
+            .getElementById("workout-card")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+      true,
+    );
+    if (focusMission) {
+      const next = plan.items[plan.items.indexOf(active) + 1];
+      if (next)
+        msg(
+          b,
+          t("Next", "ท่าถัดไป") +
+            " · " +
+            langName(exercises.find((e) => e.id === next.id)),
+        );
+    }
+  }
+
+  if (focusMission && active && !onDate("quests").length) {
+    focusWorkout(plan, active, finished);
+    return;
+  }
+  if (plan.items.length)
+    msg(
+      b,
+      plan.minutes +
+        " min · " +
+        t("Includes warm-up, rest and transitions", "รวมวอร์มอัป พัก และเปลี่ยนท่า"),
+    );
+  if (r.mode === "unknown")
+    btn(b, t("Check in", "ประเมินวันนี้"), () => go("recovery"));
+  if (plan.items.length) {
+    const d = el("details", main);
+    el("summary", d, t("Adjust exercises", "เปลี่ยนท่าฝึก"));
+    for (const item of plan.items) {
+      const original = exercises.find((x) => x.id === item.base),
+        options = [
+          original,
+          ...original.substitutions.map((id) =>
+            exercises.find((x) => x.id === id),
+          ),
+        ].filter(
+          (x) =>
+            x.unit === "reps" &&
+            !plan.items.some(
+              (other) => other.base !== item.base && other.id === x.id,
+            ),
+        );
+      const pick = select(
+        d,
+        item.base,
+        langName(original),
+        options.map((x) => [x.id, langName(x)]),
+        item.id,
+      );
+      pick.disabled = onDate("sets").length > 0;
+      pick.onchange = () =>
+        save((s) => {
+          s.swaps ??= {};
+          s.swaps[date] ??= {};
+          s.swaps[date][original.id] = pick.value;
+        }).catch((e) => {
+          notice.textContent = e.message;
+        });
+    }
+  }
+  const sequence = el("div", main, undefined, "sequence");
+  for (const item of plan.items) {
+    if (focusMission && item !== active) continue;
+    const e = exercises.find((x) => x.id === item.id),
+      p = box(sequence, langName(e));
+    el("small", p, t(e.primaryEn, e.primaryTh), "kicker");
+    exerciseArt(p, e, t);
+    el(
+      "p",
+      p,
+      item.count +
+        " × " +
+        e.range.join("–") +
+        " · " +
+        item.rir +
+        " RIR · " +
+        e.rest +
+        " s",
+    );
+    msg(p, state.lang === "th" ? e.executionTh : e.execution);
+    const previous = state.sets
+      .filter((s) => s.exercise === e.id && s.date < date)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    if (previous.length) {
+      row(
+        p,
+        t("Previous", "ครั้งก่อน") +
+          " · " +
+          t(...loadText(previous[0].exercise, previous[0].load)) +
+          " × " +
+          previous[0].reps,
+      );
+      const sets = previous.filter((s) => s.date === previous[0].date),
+        action = progression(
+          sets,
+          e,
+          item.count,
+          r,
+          state.profile.increment,
+          item.rir,
+        );
+      const why = {
+        increase: [
+          "All sets reached the upper target with reserve. Next load",
+          "ทุกเซตถึงเป้าหมายและยังเหลือแรง น้ำหนักถัดไป",
+        ],
+        stop: [
+          "Pain recorded. Reassess before repeating.",
+          "พบอาการปวด ประเมินก่อนฝึกซ้ำ",
+        ],
+        technique: [
+          "Keep or reduce load to restore technique.",
+          "คงหรือลดน้ำหนักเพื่อรักษาเทคนิค",
+        ],
+        hold: [
+          "Maintain load and build reps within range.",
+          "คงน้ำหนักและค่อย ๆ เพิ่มครั้ง",
+        ],
+        unknown: ["No working set recorded.", "ยังไม่มีเซตจริง"],
+      };
+      row(
+        p,
+        t(...why[action]) +
+          (action === "increase"
+            ? " " +
+              (sets.find((s) => !s.warmup).load + state.profile.increment) +
+              " kg"
+            : ""),
+      );
+    }
+  }
+  if (plan.items.length) {
+    const g = form(main, t("Log a set", "บันทึกเซต"), (d) => record("sets", d));
+    select(
+      g,
+      "exercise",
+      t("Exercise", "ท่าฝึก"),
+      (focusMission ? [active] : plan.items).map((i) => [
+        i.id,
+        langName(exercises.find((e) => e.id === i.id)),
+      ]),
+    );
+    n(g, "load", "External load (kg)", "น้ำหนักภายนอก (กก.)", "", 0, 1000);
+    msg(
+      g,
+      t(
+        "Pull-ups and dips: enter only the added weight (0 = bodyweight).",
+        "ดึงข้อและดิป: ใส่เฉพาะน้ำหนักที่ถ่วงเพิ่ม (0 = น้ำหนักตัว)",
+      ),
+    );
+    n(g, "reps", "Repetitions", "จำนวนครั้ง", "", 1, 100).step = 1;
+    n(g, "rir", "Reps in reserve", "จำนวนครั้งที่ยังทำได้", "", 0, 10);
+    msg(
+      g,
+      t(
+        "Reps in reserve (RIR): how many more clean reps you could still do. Did 8 and could do 2 more? Enter 2. The app uses it to decide when to add weight.",
+        "RIR คือทำต่อได้อีกกี่ครั้งก่อนหมดแรงโดยท่ายังถูก เช่น ทำ 8 ครั้งแล้วคิดว่าไหวอีก 2 ครั้ง ให้ใส่ 2 แอปใช้ค่านี้ตัดสินว่าควรเพิ่มน้ำหนักเมื่อไร",
+      ),
+    );
+    // Technique starts ticked: most sets are clean, and an unticked box silently drops the set.
+    for (const [k, en, th] of [
+      ["technique", "Technique satisfactory", "เทคนิคดี"],
+      ["pain", "Abnormal pain", "ปวดผิดปกติ"],
+      ["warmup", "Warm-up set", "เซตวอร์มอัป"],
+    ])
+      input(g, k, t(en, th), "checkbox", k === "technique");
+    const clock = box(main, t("Rest timer", "จับเวลาพัก")),
+      v = n(clock, "seconds", "Seconds", "วินาที", timerDuration, 10, 600),
+      out = el("output", clock);
+    const tick = () => {
+      out.textContent =
+        " " + Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000)) + " s";
+    };
+    btn(clock, t("Start timer", "เริ่มเวลา"), () => {
+      if (!v.reportValidity()) return;
+      timerDuration = v.valueAsNumber;
+      timerEnd = Date.now() + timerDuration * 1000;
+      tick();
+    });
+    tick();
+    ticker = setInterval(tick, 500);
+  }
+  const logged = onDate("sets");
+  for (const s of logged)
+    row(
+      main,
+      langName(
+        exercises.find((e) => e.id === s.exercise) || {
+          name: s.exercise,
+          nameTh: s.exercise,
+        },
+      ) +
+        " · " +
+        t(...loadText(s.exercise, s.load)) +
+        " × " +
+        s.reps +
+        " · " +
+        s.rir +
+        " RIR",
+    );
+  const pain = logged.some((s) => s.pain);
+  const rest = !plan.items.length || pain;
+  const complete =
+    r.mode !== "unknown" &&
+    (rest ||
+      plan.items.every(
+        (i) =>
+          logged.filter(
+            (s) => s.exercise === i.id && !s.warmup && !s.pain && s.technique,
+          ).length >= i.count,
+      ));
+  if (pain) el("p", main, t(...reasons.stop), "danger");
+  const anyWork = logged.some((s) => !s.warmup);
+  if (!onDate("quests").length && rest && complete)
+    btn(
+      main,
+      t("Confirm rest / recovery mission", "ยืนยันภารกิจพักฟื้น") +
+        " · +" +
+        QUEST_XP.recovery +
+        " XP",
+      () => record("quests", { kind: "recovery" }, true),
+      true,
+    );
+  if (!onDate("quests").length && !rest && complete) {
+    const finish = btn(
+      main,
+      t("Finish workout", "จบการฝึก") + " · +" + QUEST_XP.training + " XP",
+      () => finishWorkout(true),
+      true,
+    );
+    finish.classList.add("finish-workout");
+  } else if (!onDate("quests").length && !rest && started && anyWork)
+    endEarlyButton(main);
+  if (onDate("quests").length) {
+    const quest = onDate("quests")[0];
+    const summary = box(main, t("Mission complete", "ภารกิจสำเร็จ"), true);
+    if (state.effects !== false) summary.classList.add("celebrate");
+    const bonusNow = questStreak().bonus[date] ?? 0;
+    metric(
+      summary,
+      t("Mission reward", "รางวัลภารกิจ"),
+      "+" +
+        ((QUEST_XP[quest.kind] ?? 100) / (quest.partial ? 2 : 1) + bonusNow) +
+        " XP",
+    );
+    if (quest.minutes !== undefined)
+      row(
+        summary,
+        t("Workout time", "เวลาฝึก") + " · " + quest.minutes + " min",
+      );
+    row(
+      summary,
+      t("Working sets logged", "เซตจริงที่บันทึก") +
+        " · " +
+        logged.filter((s) => !s.warmup).length,
+    );
+  }
+  sideQuests(r, plan);
+}
+/** Optional extra XP; hidden when today's check-in says stop. */
+function sideQuests(r, plan) {
+  if (r.mode === "stop") return;
+  const box2 = box(main, t("Side quests · optional", "ไซด์เควส · ไม่บังคับ"));
+  msg(
+    box2,
+    t(
+      "Extra XP if you do them. Skipping costs nothing.",
+      "ทำแล้วได้ XP เพิ่ม ไม่ทำก็ไม่เสียอะไร",
+    ),
+  );
+  const legDay = plan.day === "lowerA" || plan.day === "lowerB";
+  const list = el("div", box2, undefined, "side-quests");
+  const cutting = state.profile?.goal === "cut";
+  const quests = Object.entries(SIDE_QUESTS).sort(
+    ([, a], [, b]) => Number(cutting && !!b.cut) - Number(cutting && !!a.cut),
+  );
+  for (const [kind, q] of quests) {
+    const done = onDate("sides").some((x) => x.kind === kind);
+    const b = btn(list, "", () =>
+      done
+        ? save((s) => {
+            s.sides = s.sides.filter(
+              (x) => !(x.date === date && x.kind === kind),
+            );
+          })
+        : record("sides", { kind }),
+    );
+    b.classList.add("side-quest");
+    b.setAttribute("aria-pressed", String(done));
+    el("span", b, done ? "✓" : "", "quest-check");
+    el("strong", b, t(q.en, q.th));
+    el("small", b, "+" + q.xp + " XP");
+    if (q.cut && cutting && !done) {
+      b.classList.add("recommended");
+      el(
+        "small",
+        b,
+        t(
+          "Recommended while losing fat: steady, easy on the joints, recovers fast between lifting days",
+          "แนะนำช่วงลดไขมัน: เหนื่อยต่อเนื่อง ไม่หนักข้อต่อ และฟื้นตัวเร็ว ไม่กวนวันยกเวท",
+        ),
+        "side-hint",
+      );
+    }
+    if (kind === "run5k" && legDay && !done)
+      el(
+        "small",
+        b,
+        t("Leg day: an easy walk recovers better", "วันฝึกขา: เดินเบา ๆ ฟื้นตัวดีกว่า"),
+        "side-hint",
+      );
+  }
+}
+function food() {
+  const macro = nutrition(state.profile, currentWeight()),
+    todayMeals = onDate("meals"),
+    gauges = el("div", main, undefined, "biometrics");
+  for (const [key, en, th, goal] of [
+    ["kcal", "Energy", "พลังงาน", state.profile.kcal],
+    ["protein", "Protein", "โปรตีน", macro.protein],
+    ["carbs", "Carbs", "คาร์บ", macro.carbs],
+    ["fat", "Fat", "ไขมัน", macro.fat],
+  ])
+    ring(
+      gauges,
+      t(en, th),
+      todayMeals.reduce(
+        (a, m) => a + (key === "kcal" ? calories(m) : m[key]),
+        0,
+      ),
+      goal,
+      key === "kcal" ? "kcal" : "g",
+    );
+  metric(
+    gauges,
+    t("Fiber logged", "ใยอาหารที่บันทึก"),
+    todayMeals.length && todayMeals.every((m) => Number.isFinite(m.fiber))
+      ? todayMeals.reduce((a, m) => a + m.fiber, 0) + " g"
+      : "—",
+  );
+
+  const p = state.profile,
+    targets = nutrition(p, currentWeight()),
+    sum = totals(date),
+    b = box(main, t("Daily targets", "เป้าหมายประจำวัน"), true);
+  el(
+    "p",
+    b,
+    p.kcal +
+      " kcal · P " +
+      targets.protein +
+      " g · C " +
+      targets.carbs +
+      " g · F " +
+      targets.fat +
+      " g",
+  );
+  const pace = paceFromIntake(p.kcal, targets.tdee, currentWeight(), p.target);
+  if (pace.weeks)
+    msg(
+      b,
+      t(
+        (pace.weekly < 0 ? "Losing" : "Gaining") +
+          " about " +
+          Math.abs(pace.weekly) +
+          " kg a week at " +
+          p.kcal +
+          " kcal → " +
+          p.target +
+          " kg in about " +
+          pace.weeks +
+          " weeks",
+        "ที่ " +
+          p.kcal +
+          " kcal น้ำหนัก" +
+          (pace.weekly < 0 ? "ลด" : "ขึ้น") +
+          "ประมาณสัปดาห์ละ " +
+          Math.abs(pace.weekly) +
+          " กก. → ถึง " +
+          p.target +
+          " กก. ในราว " +
+          pace.weeks +
+          " สัปดาห์",
+      ),
+    );
+  msg(
+    b,
+    t("Logged", "บันทึกแล้ว") +
+      " " +
+      Math.round(sum.kcal) +
+      " kcal · " +
+      sum.protein +
+      " g P · " +
+      sum.cost +
+      " / " +
+      p.budget +
+      " " +
+      money(),
+  );
+  const g = form(main, t("Log a meal", "บันทึกมื้ออาหาร"), (d) =>
+    // Price is optional; an empty field is stored as 0.
+    record("meals", { ...d, cost: d.cost ?? 0 }),
+  );
+  input(g, "name", t("Meal", "มื้ออาหาร"));
+  n(g, "fiber", "Fiber (g, optional)", "ใยอาหาร (ก. ไม่บังคับ)", "", 0, 150, true);
+  for (const [k, en, th, max] of [
+    ["protein", "Protein (g)", "โปรตีน (ก.)", 500],
+    ["carbs", "Carbs (g)", "คาร์บ (ก.)", 1500],
+    ["fat", "Fat (g)", "ไขมัน (ก.)", 500],
+  ])
+    n(g, k, en, th, "", 0, max);
+  n(
+    g,
+    "cost",
+    "Price (" + money() + ", optional)",
+    "ราคา (" + money() + " ไม่บังคับ)",
+    "",
+    0,
+    99999,
+    true,
+  );
+  for (const m of onDate("meals"))
+    row(
+      main,
+      m.name +
+        " · " +
+        Math.round(calories(m)) +
+        " kcal" +
+        (m.cost ? " · " + m.cost + " " + money() : ""),
+    );
+  const reason = calorieReview(state.measures, state.meals, p, date);
+  const advice = {
+    moreData: ["Need 14 daily weigh-ins.", "ต้องมีน้ำหนักรายวัน 14 วัน"],
+    adherence: [
+      "Review intake logs and adherence before adjusting.",
+      "ตรวจบันทึกอาหารก่อนปรับ",
+    ],
+    loss: [
+      "Weight trend declined. Review unexplained loss.",
+      "แนวโน้มน้ำหนักลด ควรประเมินสาเหตุ",
+    ],
+    consider100: [
+      "Slow gain with consistent intake. Consider 100 extra kcal/day.",
+      "น้ำหนักขึ้นช้าแม้กินสม่ำเสมอ พิจารณาเพิ่ม 100 kcal/วัน",
+    ],
+    maintain: [
+      "Trend within the configured range. Maintain intake.",
+      "แนวโน้มอยู่ในช่วงเป้าหมาย คงพลังงานเดิม",
+    ],
+    reviewWaist: [
+      "Review waist trend and water changes before adjusting intake.",
+      "ทบทวนรอบเอวและการเปลี่ยนแปลงน้ำก่อนปรับอาหาร",
+    ],
+  };
+  row(main, t(...advice[reason]));
+  msg(
+    main,
+    t("Estimated resting / daily expenditure", "ประมาณการพลังงานขณะพัก / ต่อวัน") +
+      " " +
+      targets.rest +
+      " / " +
+      targets.tdee +
+      " kcal",
+  );
+}
+
+function radar(p, axes) {
+  const ns = "http://www.w3.org/2000/svg",
+    svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 240 240");
+  svg.setAttribute("class", "radar");
+  svg.setAttribute("role", "img");
+  svg.setAttribute(
+    "aria-label",
+    axes.map((a) => a[0] + " " + (a[1] ?? "?")).join(", "),
+  );
+  p.append(svg);
+  function point(i, r) {
+    const a = (2 * Math.PI * i) / axes.length - Math.PI / 2;
+    return [120 + Math.cos(a) * r, 120 + Math.sin(a) * r];
+  }
+  function shape(tag, attrs) {
+    const e = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    svg.append(e);
+    return e;
+  }
+  for (const r of [25, 50, 75, 98])
+    shape("polygon", {
+      points: axes.map((_, i) => point(i, r).join(",")).join(" "),
+      fill: "none",
+      stroke: "#354965",
+    });
+  if (axes.every((x) => x[1] !== null))
+    shape("polygon", {
+      points: axes
+        .map((a, i) => point(i, 98 * Math.min(1, a[1] / a[2])).join(","))
+        .join(" "),
+      fill: "#648ce844",
+      stroke: "#95baff",
+    });
+  axes.forEach((a, i) => {
+    const [x, y] = point(i, 98);
+    shape("line", { x1: 120, y1: 120, x2: x, y2: y, stroke: "#304159" });
+    if (a[1] !== null) {
+      const [cx, cy] = point(i, 98 * Math.min(1, a[1] / a[2]));
+      shape("circle", { cx, cy, r: 4, fill: "#a5c8ff" });
+    }
+    row(
+      p,
+      a[0] +
+        " · " +
+        (a[1] === null
+          ? t("Unknown", "ไม่ทราบ")
+          : a[1].toFixed(1) + " " + a[3]) +
+        " / " +
+        a[2] +
+        " " +
+        a[3],
+    );
+  });
+}
+/** Self-reported baseline test: current maxes the player enters once. Counts for rank and
+ * stats only until real working sets exist for that lift; never used for working loads. */
+function baselineForm() {
+  const b = state.baseline;
+  const fields = form(
+    main,
+    t("Baseline test (self-reported)", "ค่าเริ่มต้น (ผู้เล่นกรอกเอง)"),
+    (v) =>
+      save((s) => {
+        const lifts = {};
+        for (const id of Object.keys(BASELINE_LIFTS)) {
+          const value = v[id];
+          if (value == null) continue;
+          lifts[id] = BASELINE_LIFTS[id] === "reps" ? Math.round(value) : value;
+        }
+        s.baseline = Object.keys(lifts).length ? { date: v.date, lifts } : null;
+      }),
+    t("Save baseline", "บันทึกค่าเริ่มต้น"),
+  );
+  input(fields, "date", t("Tested on", "วันที่ทดสอบ"), "date", b?.date ?? date);
+  n(
+    fields,
+    "bench-press",
+    "Bench press 1RM (kg)",
+    "เบนช์เพรส 1RM (กก.)",
+    b?.lifts["bench-press"] ?? "",
+    1,
+    500,
+    true,
+  );
+  n(
+    fields,
+    "squat",
+    "Squat 1RM (kg)",
+    "สควอท 1RM (กก.)",
+    b?.lifts.squat ?? "",
+    1,
+    500,
+    true,
+  );
+  n(
+    fields,
+    "deadlift",
+    "Deadlift 1RM (kg)",
+    "เดดลิฟต์ 1RM (กก.)",
+    b?.lifts.deadlift ?? "",
+    1,
+    500,
+    true,
+  );
+  n(
+    fields,
+    "pull-up",
+    "Pull-ups (max reps)",
+    "พูลอัพ (ครั้งสูงสุด)",
+    b?.lifts["pull-up"] ?? "",
+    1,
+    100,
+    true,
+  );
+  msg(
+    fields.parentElement,
+    t(
+      "Enter what you can lift today. These numbers set your starting rank and stats until you log real working sets for each lift. They never set your training weights. Leave a lift empty if you have not tested it.",
+      "กรอกน้ำหนักที่ยกได้ตอนนี้ ค่าเหล่านี้ใช้คิดแรงก์และสเตตัสเริ่มต้น จนกว่าจะบันทึกเซตจริงของท่านั้น และจะไม่ถูกใช้กำหนดน้ำหนักฝึก ท่าไหนยังไม่ได้ทดสอบให้เว้นว่างไว้",
+    ),
+  );
+}
+function status() {
+  const mass = currentWeight(),
+    player = xp(),
+    hunter = hunterProfile(withBaseline(state, date), date, mass);
+  const rank = hunter?.rank ?? "E";
+  const b = box(main, t("Player record", "บันทึกผู้เล่น"), true);
+  el("strong", b, "Rank " + rank + " · " + player.xp + " XP", "metric");
+  msg(
+    b,
+    mass +
+      " kg / " +
+      state.profile.target +
+      " kg · " +
+      t("7-day mean", "ค่าเฉลี่ย 7 วัน") +
+      " " +
+      (weekMean(state.measures, date)?.toFixed(1) ?? "—") +
+      " kg",
+  );
+  b.classList.add("status-banner");
+  const dial = el("div", b, undefined, "rank-orbit");
+  crest(dial, rank);
+  el("span", dial, t("HUNTER RANK", "แรงก์ฮันเตอร์"));
+  node(
+    b,
+    "p",
+    t("Rank from your strength and physique", "แรงก์จากแรงและรูปร่างจริงของคุณ"),
+    "kicker",
+  );
+  const ranks = el("div", b, undefined, "rank-track");
+  for (const rank of ["E", "D", "C", "B", "A", "S", "SS", "SSS"]) {
+    const badge = crest(ranks, rank);
+    if (rank === (hunter?.rank ?? "E")) badge.classList.add("active");
+  }
+  metric(b, t("Level", "เลเวล"), player.level);
+  meter(b, player.xp % 300, 300);
+  el(
+    "small",
+    b,
+    300 - (player.xp % 300) + " XP · " + t("to next level", "ถึงเลเวลถัดไป"),
+  );
+  const dossier = el("div", main, undefined, "dossier-columns");
+  dossier.append(b);
+  if (hunter) {
+    const hb = box(main, t("How your rank is calculated", "แรงก์คำนวณอย่างไร"));
+    const g = el("div", hb, undefined, "metric-strip");
+    metric(
+      g,
+      t("Strength score", "คะแนนแรง"),
+      hunter.strength === null ? "—" : hunter.strength + " / 100",
+    );
+    metric(g, t("Physique score", "คะแนนรูปร่าง"), hunter.physique + " / 100");
+    metric(g, t("Total", "รวม"), hunter.total + " → " + hunter.rank);
+    metric(g, t("Body type", "รูปร่าง"), t(...BUILDS[hunter.build]));
+    metric(g, "FFMI", hunter.ffmi.toFixed(1));
+    metric(
+      g,
+      t("Body fat", "ไขมัน"),
+      hunter.fat.toFixed(0) +
+        "%" +
+        (hunter.fatMeasured ? "" : t(" (est.)", " (ประมาณ)")),
+    );
+    const lines = Object.entries(hunter.lifts).map(([id, l]) => {
+      const e = exercises.find((x) => x.id === id);
+      return (
+        langName(e) +
+        " · " +
+        (l.text ?? l.ratio.toFixed(2) + "× BW") +
+        " · " +
+        Math.round(l.score) +
+        (l.baseline ? t(" (baseline)", " (ค่าเริ่มต้น)") : "")
+      );
+    });
+    msg(
+      hb,
+      lines.length
+        ? lines.join("   |   ")
+        : t(
+            "Log bench, squat, deadlift or pull-ups to add a strength score.",
+            "บันทึกเบนช์ สควอท เดดลิฟต์ หรือพูลอัพ เพื่อให้มีคะแนนแรง",
+          ),
+    );
+    msg(
+      hb,
+      t(
+        "Strength compares lifts per kg of bodyweight with population standards (novice ≈ bench 1×, squat 1.25×, deadlift 1.5×; top 10% of young competitive lifters ≈ 1.95× / 2.83× / 3.25×). Physique uses muscle for your height (FFMI) with a body-fat penalty. Log your waist for a measured body-fat estimate instead of a BMI-based one.",
+        "คะแนนแรงเทียบน้ำหนักที่ยกได้ต่อน้ำหนักตัวกับเกณฑ์ทั่วไป (มือใหม่ ≈ เบนช์ 1 เท่า สควอท 1.25 เท่า เดดลิฟต์ 1.5 เท่า; นักกีฬาแข่งวัยหนุ่ม 10% บนสุด ≈ 1.95 / 2.83 / 3.25 เท่า) คะแนนรูปร่างใช้มวลกล้ามเทียบส่วนสูง (FFMI) หักคะแนนเมื่อไขมันสูง บันทึกรอบเอวเพื่อให้ค่าไขมันแม่นกว่าการประมาณจาก BMI",
+      ),
+    );
+  }
+  baselineForm();
+  const telemetry = box(dossier, t("Strength attributes", "คุณลักษณะความแข็งแรง"));
+  strengthPanel(telemetry, {
+    state: withBaseline(state, date),
+    date,
+    weight: mass,
+    t,
+  });
+  msg(
+    telemetry,
+    t(
+      "Bench press, cable row, deadlift and squat use estimated max ÷ current weight (scale 2×). Pull-up uses reps; weighted sets count as bodyweight-rep equivalents (scale 20).",
+      "สี่แกนแรกใช้ค่าสูงสุดประมาณของเบนช์เพรส เคเบิลโรว์ เดดลิฟต์ และสควอต หารน้ำหนักตัว (เต็มสเกล 2 เท่า) ดึงข้อใช้จำนวนครั้ง เซตถ่วงน้ำหนักแปลงเป็นจำนวนครั้งเทียบเท่า (เต็มสเกล 20)",
+    ),
+  );
+  const f = form(main, t("Body measurements", "บันทึกสัดส่วน"), (v) =>
+    record("measures", v, true),
+  );
+  const today = onDate("measures")[0] || {};
+  n(f, "weight", "Weight (kg)", "น้ำหนัก (กก.)", today.weight, 30, 350);
+  for (const [k, en, th] of [
+    ["waist", "Waist", "เอว"],
+    ["chest", "Chest", "อก"],
+    ["arm", "Arm", "แขน"],
+    ["shoulder", "Shoulders", "ไหล่"],
+  ])
+    n(f, k, en + " (cm)", th + " (ซม.)", today[k], 1, 300, true);
+  const panel = box(main, t("Strength radar", "เรดาร์ความแข็งแรง"));
+  const pick = select(panel, "metric", t("Measure", "ตัวชี้วัด"), [
+    ["load", t("Estimated max / body weight", "น้ำหนักสูงสุดประมาณ / น้ำหนักตัว")],
+    ["reps", t("Repetition record", "สถิติจำนวนครั้ง")],
+  ]);
+  const plot = el("div", panel);
+  function draw() {
+    plot.replaceChildren();
+    const reps = pick.value === "reps";
+    const axes = [
+      ["bench-press"],
+      ["cable-row"],
+      ["deadlift"],
+      ["squat"],
+      ["pull-up"],
+    ].map(([id]) => {
+      const label = langName(exercises.find((e) => e.id === id));
+      const body = id === "pull-up",
+        good = withBaseline(state, date).sets.filter(
+          (s) =>
+            s.date <= date &&
+            s.exercise === id &&
+            !s.warmup &&
+            !s.pain &&
+            s.technique,
+        ),
+        vals = good
+          .map((s) => (reps || body ? s.reps : estimateMax(s.load, s.reps)))
+          .filter((v) => v !== null),
+        // Pull-ups with added load count as bodyweight-rep equivalents.
+        bodyBest = body && !reps ? bodyweightBest(good, id, mass)?.reps : null;
+      return [
+        label,
+        bodyBest ??
+          (vals.length ? Math.max(...vals) / (reps || body ? 1 : mass) : null),
+        reps || body ? 20 : 2,
+        reps || body ? "reps" : "× BW",
+      ];
+    });
+    radar(plot, axes);
+  }
+  pick.onchange = draw;
+  draw();
+  msg(
+    panel,
+    t(
+      "Display scales are personal comparison aids. Load estimates use Epley for 2–10 reps.",
+      "สเกลใช้เปรียบเทียบส่วนตัว ประมาณน้ำหนักด้วย Epley สำหรับ 2–10 ครั้ง",
+    ),
+  );
+  const phase = box(main, t("Training phase", "ระยะการฝึก"));
+  row(phase, t(...phaseNames[state.phase?.level ?? 0]));
+  const review = phaseReview(state, date);
+  const why = {
+    history: [
+      "Review after eight completed sessions in this phase.",
+      "ประเมินหลังจบแปดครั้งในระยะนี้",
+    ],
+    recovery: ["Review your recovery check-in first.", "ประเมินการฟื้นตัวก่อน"],
+    technique: [
+      "Review pain, set history and technique.",
+      "ทบทวนความปวด ประวัติเซต และเทคนิค",
+    ],
+    performance: [
+      "More repeated performance observations are needed.",
+      "ต้องมีผลจากการฝึกซ้ำเพิ่มเติม",
+    ],
+    eligible: [
+      "Session history supports a phase review.",
+      "ประวัติการฝึกเพียงพอต่อการทบทวนระยะ",
+    ],
+    final: ["Long-term maintenance and reassessment.", "ติดตามและประเมินระยะยาว"],
+  };
+  msg(phase, t(...why[review]));
+  if (review === "eligible")
+    btn(phase, t("Advance training phase", "เข้าสู่ระยะถัดไป"), () => {
+      if (
+        confirm(t("Advance to the next training phase?", "เข้าสู่ระยะถัดไปหรือไม่"))
+      )
+        return save((s) => {
+          if (phaseReview(s, date) === "eligible")
+            s.phase = { level: (s.phase?.level ?? 0) + 1, since: date };
+        });
+    });
+  const characteristics = el("div", main, undefined, "dossier-columns");
+  characteristics.append(panel);
+  const phys = box(characteristics, t("Circumference radar", "เรดาร์เส้นรอบวง"));
+  const metrics = ["shoulder", "chest", "arm", "waist"];
+  const mode = select(phys, "radar", t("Comparison", "เปรียบเทียบ"), [
+    ["latest", t("Latest vs. first measurement", "ล่าสุดเทียบกับครั้งแรก")],
+    ["first", t("Baseline", "ค่าตั้งต้น")],
+  ]);
+  const graph = el("div", phys);
+  function compare() {
+    graph.replaceChildren();
+    const axes = metrics.map((k) => {
+      const logs = state.measures
+        .filter((m) => m.date <= date && m[k] > 0)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const value = logs.length
+        ? (100 * (mode.value === "first" ? logs[0] : logs.at(-1))[k]) /
+          logs[0][k]
+        : null;
+      const names = {
+        shoulder: t("Shoulders", "ไหล่"),
+        chest: t("Chest", "อก"),
+        arm: t("Arm", "แขน"),
+        waist: t("Waist", "เอว"),
+      };
+      return [names[k], value, 125, "%"];
+    });
+    radar(graph, axes);
+  }
+  mode.onchange = compare;
+  compare();
+  msg(
+    phys,
+    t(
+      "Each axis shows circumference relative to its first observation (100%). Circumference includes more than muscle.",
+      "แต่ละแกนเทียบกับการวัดครั้งแรก (100%) เส้นรอบวงรวมเนื้อเยื่อหลายชนิด",
+    ),
+  );
+  const v = box(
+    main,
+    t("Last seven days · weighted sets", "7 วันล่าสุด · เซตถ่วงน้ำหนัก"),
+  );
+  const totals = volume(
+    state.sets.filter((s) => s.date >= shiftDay(date, -6) && s.date <= date),
+    exercises.map((e) => ({
+      ...e,
+      weights: { ...e.weights, ...state.weights?.[e.id] },
+    })),
+  );
+  for (const [name, num] of Object.entries(totals))
+    row(v, t(...muscleLabel(name)) + " · " + num);
+  if (!Object.keys(totals).length)
+    msg(v, t("No working sets logged.", "ยังไม่มีเซตจริง"));
+  for (const m of [...state.measures]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 14))
+    row(main, m.date + " · " + m.weight + " kg");
+}
+function science() {
+  msg(
+    main,
+    t(
+      "Research findings and their limits. Prototype thresholds are configurable engineering choices.",
+      "หลักฐานและข้อจำกัด ค่าเกณฑ์ของระบบเป็นสมมติฐานทางวิศวกรรม",
+    ),
+  );
+  for (const r of references) {
+    const d = el("details", main);
+    el("summary", d, r.year + " · " + r.title);
+    el("p", d, r.finding);
+    msg(d, r.limitation);
+    msg(d, r.studyDesign + " · " + r.confidence);
+    const a = el("a", d, r.doi);
+    a.href = "https://doi.org/" + r.doi;
+    a.rel = "noopener noreferrer";
+    a.target = "_blank";
+  }
+}
+async function restoreBackup(fileObj) {
+  try {
+    if (fileObj.size > 10e6) throw Error("Backup too large");
+    const s = validate(JSON.parse(await fileObj.text()));
+    if (
+      confirm(
+        t(
+          "Replace local records with this backup?",
+          "แทนที่ข้อมูลในเครื่องด้วยไฟล์นี้หรือไม่",
+        ),
+      )
+    ) {
+      skipOnboarding();
+      await save(() => s);
+    }
+  } catch (e) {
+    notice.textContent = e.message;
+    alert(
+      t("This backup could not be restored: ", "กู้คืนไฟล์นี้ไม่ได้: ") + e.message,
+    );
+  }
+}
+function settings() {
+  const p = state.profile || defaults;
+  const f = form(main, t("Player profile", "โปรไฟล์ผู้เล่น"), (d) =>
+    save((s) => {
+      const week = Array.from({ length: 7 }, (_, i) => d["day" + i]);
+      for (let i = 0; i < 7; i++) delete d["day" + i];
+      s.profile = { ...d, days: Number(d.days), week };
+    }),
+  );
+  const nameInput = input(
+    f,
+    "name",
+    t("Player name", "ชื่อผู้เล่น"),
+    "text",
+    p.name || "",
+    undefined,
+    undefined,
+    true,
+  );
+  nameInput.maxLength = 40;
+  for (const [k, en, th, min, max] of [
+    ["age", "Age (years)", "อายุ (ปี)", 18, 99],
+    ["height", "Height (cm)", "ส่วนสูง (ซม.)", 100, 250],
+    ["weight", "Starting weight (kg)", "น้ำหนักเริ่มต้น (กก.)", 30, 350],
+    ["target", "Goal weight (kg)", "น้ำหนักเป้าหมาย (กก.)", 30, 350],
+    ["kcal", "Daily energy target (kcal)", "พลังงานเป้าหมาย (kcal)", 1200, 6500],
+    ["fat", "Fat target (g)", "ไขมันเป้าหมาย (ก.)", 25, 180],
+    ["activity", "Activity multiplier", "ตัวคูณกิจกรรม", 1, 2.5],
+    [
+      "budget",
+      "Daily budget (" + money() + ")",
+      "งบต่อวัน (" + money() + ")",
+      0,
+      99999,
+    ],
+    ["minutes", "Available minutes", "เวลาที่มี (นาที)", 15, 180],
+    ["increment", "Load increment (kg)", "น้ำหนักเพิ่มต่อครั้ง (กก.)", 0.1, 20],
+  ])
+    n(f, k, en, th, p[k], min, max);
+  select(
+    f,
+    "sex",
+    t("Resting-energy equation", "สมการพลังงานขณะพัก"),
+    [
+      ["male", t("Male", "ชาย")],
+      ["female", t("Female", "หญิง")],
+    ],
+    p.sex,
+  );
+  select(
+    f,
+    "goal",
+    t("Goal", "เป้าหมาย"),
+    [
+      ["gain", t("Build muscle", "เพิ่มกล้าม")],
+      ["cut", t("Lose fat", "ลดไขมัน")],
+      ["keep", t("Maintain", "รักษา")],
+    ],
+    p.goal || "gain",
+  );
+  select(
+    f,
+    "currency",
+    t("Currency", "สกุลเงิน"),
+    [
+      ["TRY", "TRY ₺"],
+      ["THB", "THB ฿"],
+      ["USD", "USD $"],
+    ],
+    p.currency || "TRY",
+  );
+  select(
+    f,
+    "life",
+    t("Day outside the gym", "ชีวิตประจำวันนอกยิม"),
+    [
+      ["sit", t("Mostly sitting", "นั่งเป็นหลัก")],
+      ["feet", t("On your feet", "ยืนเดินบ่อย")],
+      ["physical", t("Physical work", "ใช้แรงงาน")],
+    ],
+    p.life || "sit",
+  );
+  select(
+    f,
+    "days",
+    t("Gym days per week", "เข้ายิมกี่วันต่อสัปดาห์"),
+    [0, 1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), String(d)]),
+    String(p.days ?? 4),
+  );
+  select(
+    f,
+    "level",
+    t("Training experience", "ประสบการณ์เล่นเวท"),
+    [
+      ["beginner", t("Beginner (under 1 year)", "มือใหม่ (ไม่ถึง 1 ปี)")],
+      ["intermediate", t("Intermediate (1–3 years)", "กลาง (1–3 ปี)")],
+      ["advanced", t("Advanced (3+ years)", "นาน (3 ปีขึ้นไป)")],
+    ],
+    p.level || "beginner",
+  );
+  btn(
+    f,
+    t("Recalculate calories from these answers", "คำนวณแคลใหม่จากคำตอบนี้"),
+    () => {
+      const v = (k) => f.elements.namedItem(k)?.value;
+      const r = suggestTargets({
+        age: Number(v("age")),
+        height: Number(v("height")),
+        weight: Number(v("weight")),
+        sex: v("sex"),
+        goal: v("goal"),
+        life: v("life"),
+        days: Number(v("days")),
+        level: v("level"),
+      });
+      for (const [k, x] of [
+        ["kcal", r.kcal],
+        ["fat", r.fat],
+        ["activity", r.activity],
+      ]) {
+        const i = f.elements.namedItem(k);
+        if (i) i.value = String(x);
+      }
+      notice.textContent = t(
+        "Suggested " +
+          r.kcal +
+          " kcal · fat " +
+          r.fat +
+          " g · activity " +
+          r.activity +
+          ". Press Save to keep.",
+        "แนะนำ " +
+          r.kcal +
+          " kcal · ไขมัน " +
+          r.fat +
+          " ก. · ตัวคูณ " +
+          r.activity +
+          " กด Save เพื่อบันทึก",
+      );
+    },
+  );
+  const weekdays =
+    state.lang === "th"
+      ? ["จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์", "อาทิตย์"]
+      : [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday",
+        ];
+  for (const [i, x] of weekdays.entries()) {
+    select(
+      f,
+      "day" + i,
+      x,
+      Object.entries(days).map(([k, pair]) => [k, t(...pair)]),
+      (p.week || schedule)[i],
+    );
+  }
+  const effect = box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ"));
+  const toggle = input(
+    effect,
+    "effects",
+    t(
+      "Celebrate milestones and quest completion",
+      "แสดงเอฟเฟกต์เมื่อถึงเป้าหมายหรือจบภารกิจ",
+    ),
+    "checkbox",
+    state.effects !== false,
+  );
+  toggle.onchange = () =>
+    save((s) => {
+      s.effects = toggle.checked;
+    });
+  const shadowToggle = input(
+    effect,
+    "cardShadow",
+    t(
+      "Shadow mode: show the player card portrait as a silhouette",
+      "โหมดเงา: แสดงรูปบนบัตรผู้เล่นเป็นเงา",
+    ),
+    "checkbox",
+    state.cardShadow === true,
+  );
+  const bwToggle = input(
+    effect,
+    "bwLifts",
+    t(
+      "Main lifts: pull-ups and dips (log added weight in kg) instead of pulldowns and pushdowns",
+      "ท่าหลัก: ดึงข้อและดิป (ใส่น้ำหนักถ่วงเป็น กก.) แทนเครื่องดึงและพุชดาวน์",
+    ),
+    "checkbox",
+    state.bwLifts === true,
+  );
+  bwToggle.onchange = () =>
+    save((s) => {
+      s.bwLifts = bwToggle.checked;
+    });
+  shadowToggle.onchange = () =>
+    save((s) => {
+      s.cardShadow = shadowToggle.checked;
+    });
+  const weights = el("details", main);
+  el(
+    "summary",
+    weights,
+    t("Muscle contribution weights", "ค่าน้ำหนักการมีส่วนร่วมของกล้ามเนื้อ"),
+  );
+  const pick = select(
+    weights,
+    "movement",
+    t("Movement", "ท่าฝึก"),
+    exercises.map((e) => [e.id, langName(e)]),
+  );
+  const edit = el("div", weights);
+  function editWeights() {
+    edit.replaceChildren();
+    const e = exercises.find((x) => x.id === pick.value);
+    const fields = form(edit, langName(e), (values) =>
+      save((s) => {
+        s.weights ??= {};
+        s.weights[e.id] = values;
+      }),
+    );
+    for (const [k, v] of Object.entries(e.weights))
+      n(fields, k, k, k, state.weights?.[e.id]?.[k] ?? v, 0, 1);
+  }
+  pick.onchange = editWeights;
+  editWeights();
+  const data = box(main, t("Local data", "ข้อมูลในเครื่อง"));
+  btn(data, t("Export backup", "ส่งออกข้อมูล"), () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], {
+        type: "application/json",
+      }),
+      a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "toji-" + date + ".backup.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  const file = input(
+    data,
+    "backup",
+    t("Restore JSON backup", "นำเข้าข้อมูล JSON"),
+    "file",
+  );
+  file.accept = ".json";
+  file.onchange = () => file.files.length && restoreBackup(file.files[0]);
+  btn(data, t("Erase device data", "ล้างข้อมูลเครื่อง"), async () => {
+    if (
+      confirm(
+        t(
+          "Erase all SELF LEVELING data on this device?",
+          "ล้างข้อมูล SELF LEVELING ทั้งหมดบนเครื่องนี้หรือไม่",
+        ),
+      )
+    )
+      await save(() => fresh());
+  });
+  msg(
+    data,
+    t(
+      "Optional AI coach, photo scanning, synchronization and wearable connections are unavailable in this build.",
+      "รุ่นนี้ยังไม่มีโค้ช AI การสแกนภาพ การซิงก์ และการเชื่อมต่อนาฬิกา",
+    ),
+  );
+}
+document.getElementById("language").onclick = () =>
+  save((s) => {
+    s.lang = s.lang === "en" ? "th" : "en";
+  }).catch((e) => {
+    notice.textContent = e.message;
+  });
+async function boot() {
+  try {
+    state = await transact();
+    try {
+      const response = await fetch("./local-profile.json");
+      if (response.ok) defaults = await response.json();
+    } catch {
+      /* Private defaults are optional on fresh and offline installations. */
+    }
+    render();
+    // Ask the browser not to evict local records under storage pressure (Safari, Chrome).
+    navigator.storage?.persist?.().catch(() => {});
+    if ("serviceWorker" in navigator) {
+      const previousWorker = navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (
+          !previousWorker ||
+          previousWorker === navigator.serviceWorker.controller
+        )
+          return;
+        const update = document.createElement("button");
+        update.textContent = t("Open updated version", "เปิดเวอร์ชันใหม่");
+        update.onclick = () => location.reload();
+        notice.replaceChildren(update);
+        update.style.pointerEvents = "auto";
+      });
+      navigator.serviceWorker
+        .register("./sw.js", { updateViaCache: "none" })
+        .then((reg) => {
+          if (previousWorker && navigator.onLine) reg.update().catch(() => {});
+        })
+        .catch(() => {
+          notice.textContent = t(
+            "Offline setup unavailable.",
+            "ไม่สามารถตั้งค่าออฟไลน์ได้",
+          );
+        });
+    }
+  } catch (e) {
+    notice.textContent =
+      t("Local storage could not open. ", "ไม่สามารถเปิดที่เก็บข้อมูลในเครื่อง ") +
+      e.message;
+  }
+}
+document.addEventListener("visibilitychange", async () => {
+  if (!document.hidden && date !== isoDay()) {
+    date = isoDay();
+    state = await transact();
+    render();
+  }
+});
+boot();

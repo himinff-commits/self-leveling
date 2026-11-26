@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#080e1c" />
+    <meta
+      name="description"
+      content="Local-first training, nutrition and recovery journal"
+    />
+    <link rel="manifest" href="./app.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1320x2868.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1206x2622.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1290x2796.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1179x2556.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1284x2778.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1170x2532.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1125x2436.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="./splash/splash-1242x2688.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="./splash/splash-828x1792.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="./splash/splash-750x1334.jpg" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="SELF LEVELING" />
+    <link rel="stylesheet" href="./style.css" />
+    <title>SELF LEVELING · Personal Evolution System</title>
+  </head>
+  <body>
+    <a class="skip" href="#view">Skip to content</a>
+    <header class="topbar">
+      <div class="wordmark">
+        <svg class="wm-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M20 2 38 36H27L20 22 13 36H2Z" fill="none" stroke="#9fd8ff" stroke-width="2.2" />
+          <path d="M20 12 29 30H11Z" fill="#438cff" />
+        </svg>
+        <div>
+          <b class="wm">SELF LEVELING<i class="wm-cut"></i></b
+          ><small>PERSONAL EVOLUTION SYSTEM</small>
+        </div>
+      </div>
+      <div class="head-info">
+        <span id="connection"></span><time id="today"></time>
+      </div>
+      <div class="head-actions">
+        <button id="player-link" type="button"></button
+        ><button id="language" type="button">ไทย</button
+        ><button id="gear" type="button"></button
+        ><button id="drawer" type="button"></button>
+      </div>
+    </header>
+    <div class="shell">
+      <aside class="sidebar" id="sidebar">
+        <div id="hunter-id"></div>
+        <div class="sys-win">
+          <div class="sys-head"><i>!</i><span class="nav-cap">MENU</span></div>
+          <nav aria-label="Modules" id="nav"></nav>
+        </div>
+        <div id="sidebar-foot"></div>
+      </aside>
+      <main id="view"><h1>SELF LEVELING</h1></main>
+    </div>
+    <nav id="dock" aria-label="Mobile"></nav>
+    <output id="message" role="status"></output>
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

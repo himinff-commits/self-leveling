@@ -1,0 +1,807 @@
+/** First-run flow: SYSTEM → REGISTER → OBJECTIVE → ANALYSIS → CLASS → ASSESSMENT → rank reveal.
+ * Everything stays on this device; the result is an ordinary profile the player can edit in Settings. */
+import {
+  schedule,
+  suggestTargets,
+  goalPlan,
+  LEVEL,
+  paceFromIntake,
+  intakeRange,
+  isoDay,
+  withBaseline,
+} from "./engine.mjs";
+import { refs, activeProject, rememberProject } from "./transformation.mjs";
+import { hunterProfile, BUILDS } from "./rank.mjs";
+import { crest } from "./interface.mjs";
+
+let step = 0;
+let manual = false;
+let introDone = false;
+const draft = {
+  name: "",
+  age: null,
+  sex: "male",
+  height: null,
+  weight: null,
+  waist: null,
+  goal: "gain",
+  target: null,
+  minutes: 60,
+  budget: 100,
+  currency: "TRY",
+  life: "sit",
+  days: 4,
+  level: "beginner",
+  kcal: null,
+  fat: null,
+  ref: "toji",
+  lifts: {},
+};
+
+/** True while the first-run flow should cover the app. */
+export function onboardingActive(state) {
+  return !state.profile && !manual;
+}
+export function skipOnboarding() {
+  manual = true;
+}
+
+function el(tag, parent, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  parent?.append(e);
+  return e;
+}
+function button(parent, text, fn, cls = "") {
+  const b = el("button", parent, text, cls);
+  b.type = "button";
+  b.onclick = fn;
+  return b;
+}
+function field(parent, label, value, opts = {}) {
+  const wrap = el("label", parent, undefined, "ob-field");
+  el("span", wrap, label);
+  const i = el(opts.select ? "select" : "input", wrap);
+  if (opts.select) {
+    for (const [v, text] of opts.select) {
+      const o = el("option", i, text);
+      o.value = v;
+    }
+  } else {
+    i.type = opts.type || "number";
+    if (opts.min !== undefined) i.min = String(opts.min);
+    if (opts.max !== undefined) i.max = String(opts.max);
+    if (opts.step) i.step = String(opts.step);
+    if (opts.maxLength) i.maxLength = opts.maxLength;
+    i.inputMode = i.type === "number" ? "decimal" : "text";
+  }
+  if (opts.required) i.required = true;
+  if (value !== null && value !== undefined) i.value = String(value);
+  return i;
+}
+const num = (i) => (i.value === "" ? null : Number(i.value));
+
+export function renderOnboarding({
+  state,
+  t,
+  commit,
+  toggleLang,
+  restore,
+  done,
+}) {
+  document.getElementById("onboard")?.remove();
+  if (!onboardingActive(state)) return;
+  const root = el("div", document.body, undefined, "onboard");
+  root.id = "onboard";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+  const win = el("section", root, undefined, "ob-win");
+  const head = el("div", win, undefined, "ob-title");
+  el("i", head, "!");
+  const titles = [
+    "SYSTEM",
+    "REGISTER",
+    "OBJECTIVE",
+    "ACTIVITY",
+    "ANALYSIS",
+    "CLASS",
+    "ASSESSMENT",
+  ];
+  el("span", head, titles[step]);
+  const body = el("div", win, undefined, "ob-body");
+  const dots = el("div", root, undefined, "ob-dots");
+  for (const [i] of titles.entries())
+    el("span", dots, undefined, i === step ? "on" : "");
+  const go = (n) => {
+    step = n;
+    renderOnboarding({ state, t, commit, toggleLang, restore, done });
+    root.remove();
+  };
+  const nav = (next, label = t("Next", "ถัดไป"), check) => {
+    const row = el("div", body, undefined, "ob-actions");
+    if (step > 0)
+      button(row, t("Back", "ย้อนกลับ"), () => go(step - 1), "ob-ghost");
+    button(
+      row,
+      label,
+      () => {
+        const inputs = [...body.querySelectorAll("input,select")];
+        if (!inputs.every((i) => i.reportValidity())) return;
+        if (check && !check()) return;
+        next();
+      },
+      "primary",
+    );
+  };
+
+  if (step === 0) {
+    // Game-style opening: black screen, the system window opens, the greeting types itself.
+    const calm =
+      introDone || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!calm) root.classList.add("ob-intro");
+    el(
+      "p",
+      body,
+      t("A new player has been detected.", "ตรวจพบผู้เล่นใหม่"),
+      "ob-center ob-line",
+    );
+    const hero = el("h2", body, calm ? "WELCOME, PLAYER" : "", "ob-hero");
+    hero.setAttribute("aria-label", "WELCOME, PLAYER");
+    el(
+      "p",
+      body,
+      t("Will you begin the journey?", "คุณจะเริ่มการเดินทางหรือไม่?"),
+      "ob-center ob-question",
+    );
+    el(
+      "p",
+      body,
+      t("Your records stay on this device.", "ข้อมูลทั้งหมดเก็บอยู่ในเครื่องนี้เท่านั้น"),
+      "ob-center muted ob-small",
+    );
+    const choice = el("div", body, undefined, "ob-yesno");
+    button(choice, t("Accept", "ยอมรับ"), () => go(1), "primary");
+    const reply = el("p", body, "", "ob-center ob-small ob-refuse");
+    reply.setAttribute("aria-live", "polite");
+    const decline = button(choice, t("Decline", "ปฏิเสธ"), () => {
+      reply.textContent = t(
+        "Declining is not an option. The journey is waiting for you.",
+        "การปฏิเสธไม่ใช่ทางเลือก การเดินทางกำลังรอคุณอยู่",
+      );
+      win.classList.remove("ob-shake");
+      void win.clientWidth;
+      win.classList.add("ob-shake");
+      decline.disabled = true;
+    });
+    if (!calm) {
+      const text = "WELCOME, PLAYER";
+      let n = 0;
+      setTimeout(() => {
+        const timer = setInterval(() => {
+          if (!hero.isConnected) return clearInterval(timer);
+          hero.textContent = text.slice(0, ++n);
+          if (n >= text.length) clearInterval(timer);
+        }, 70);
+      }, 1300);
+    }
+    introDone = true;
+    const extra = el("div", root, undefined, "ob-extra");
+    const restoreLabel = el("label", extra, undefined, "ob-file");
+    el(
+      "span",
+      restoreLabel,
+      t("I have a backup · restore", "มีไฟล์สำรองอยู่แล้ว · กู้คืน"),
+    );
+    const file = el("input", restoreLabel);
+    file.type = "file";
+    file.accept = ".json,application/json";
+    file.onchange = () => file.files.length && restore(file.files[0]);
+    button(extra, t("ไทย", "English"), toggleLang, "ob-link");
+    button(
+      extra,
+      t("Set up manually in Settings", "ตั้งค่าเองแบบละเอียด"),
+      () => {
+        manual = true;
+        root.remove();
+        done("settings");
+      },
+      "ob-link",
+    );
+  }
+
+  if (step === 1) {
+    const name = field(body, t("Player name", "ชื่อผู้เล่น"), draft.name, {
+      type: "text",
+      maxLength: 40,
+      required: true,
+    });
+    const g = el("div", body, undefined, "ob-grid");
+    const age = field(g, t("Age", "อายุ"), draft.age, {
+      min: 18,
+      max: 99,
+      required: true,
+    });
+    const sex = field(
+      g,
+      t("Sex (energy equation)", "เพศ (สูตรพลังงาน)"),
+      draft.sex,
+      {
+        select: [
+          ["male", t("Male", "ชาย")],
+          ["female", t("Female", "หญิง")],
+        ],
+      },
+    );
+    const height = field(g, t("Height (cm)", "ส่วนสูง (ซม.)"), draft.height, {
+      min: 100,
+      max: 250,
+      step: 0.1,
+      required: true,
+    });
+    const weight = field(g, t("Weight (kg)", "น้ำหนัก (กก.)"), draft.weight, {
+      min: 30,
+      max: 350,
+      step: 0.1,
+      required: true,
+    });
+    const waist = field(
+      body,
+      t("Waist at the navel (cm) · optional", "รอบเอวระดับสะดือ (ซม.) · ไม่บังคับ"),
+      draft.waist,
+      { min: 40, max: 250, step: 0.1 },
+    );
+    el(
+      "p",
+      body,
+      t(
+        "Waist gives a better body-fat estimate for your rank.",
+        "ใส่รอบเอวแล้วแรงค์จะประเมินไขมันได้แม่นขึ้น",
+      ),
+      "muted ob-small",
+    );
+    nav(() => {
+      Object.assign(draft, {
+        name: name.value.trim(),
+        age: num(age),
+        sex: sex.value,
+        height: num(height),
+        weight: num(weight),
+        waist: num(waist),
+      });
+      draft.target ??= draft.weight;
+      // The preset projects are male characters; women start on a self-defined project.
+      if (draft.sex === "female" && draft.ref === "toji") draft.ref = "self";
+      draft.kcal = draft.fat = null;
+      go(2);
+    });
+  }
+
+  if (step === 2) {
+    el("span", body, t("Goal", "เป้าหมาย"), "ob-label");
+    const goals = el("div", body, undefined, "ob-choice");
+    for (const [k, en, th] of [
+      ["cut", "Lose fat", "ลดไขมัน"],
+      ["gain", "Build muscle", "เพิ่มกล้าม"],
+      ["keep", "Maintain", "รักษา"],
+    ]) {
+      const b = button(goals, t(en, th), () => {
+        draft.goal = k;
+        draft.kcal = draft.fat = null;
+        for (const x of goals.children)
+          x.setAttribute("aria-pressed", String(x === b));
+      });
+      b.setAttribute("aria-pressed", String(draft.goal === k));
+    }
+    const g = el("div", body, undefined, "ob-grid");
+    const target = field(
+      g,
+      t("Goal weight (kg)", "น้ำหนักเป้าหมาย (กก.)"),
+      draft.target,
+      {
+        min: 30,
+        max: 350,
+        step: 0.1,
+        required: true,
+      },
+    );
+    const minutes = field(
+      g,
+      t("Minutes per session", "เวลาต่อครั้ง (นาที)"),
+      draft.minutes,
+      {
+        min: 15,
+        max: 180,
+        required: true,
+      },
+    );
+    const money = el("div", body, undefined, "ob-grid");
+    const budget = field(
+      money,
+      t("Daily food budget", "งบอาหารต่อวัน"),
+      draft.budget,
+      { min: 0, max: 99999, required: true },
+    );
+    const currency = field(money, t("Currency", "สกุลเงิน"), draft.currency, {
+      select: [
+        ["TRY", "TRY ₺"],
+        ["THB", "THB ฿"],
+        ["USD", "USD $"],
+      ],
+    });
+    el(
+      "p",
+      body,
+      t(
+        "Four sessions a week: Upper A, Lower A, Upper B, Lower B. You can move them to other weekdays in Settings.",
+        "ฝึก 4 วันต่อสัปดาห์: ช่วงบน A, ช่วงล่าง A, ช่วงบน B, ช่วงล่าง B ย้ายวันได้ที่หน้าตั้งค่า",
+      ),
+      "muted ob-small",
+    );
+    nav(() => {
+      Object.assign(draft, {
+        target: num(target),
+        minutes: num(minutes),
+        budget: num(budget),
+        currency: currency.value,
+      });
+      go(3);
+    });
+  }
+
+  if (step === 3) {
+    const choose = (key, label, options) => {
+      el("span", body, label, "ob-label");
+      const row = el("div", body, undefined, "ob-choice ob-choice-tall");
+      for (const [k, en, th, hintEn, hintTh] of options) {
+        const b = button(row, "", () => {
+          draft[key] = k;
+          draft.kcal = draft.fat = null;
+          for (const x of row.children)
+            x.setAttribute("aria-pressed", String(x === b));
+        });
+        el("strong", b, t(en, th));
+        el("small", b, t(hintEn, hintTh));
+        b.setAttribute("aria-pressed", String(draft[key] === k));
+      }
+    };
+    choose("life", t("Your day outside the gym", "ชีวิตประจำวันนอกยิม"), [
+      [
+        "sit",
+        "Mostly sitting",
+        "นั่งเป็นหลัก",
+        "study, office, gaming",
+        "เรียน ออฟฟิศ เล่นเกม",
+      ],
+      [
+        "feet",
+        "On your feet",
+        "ยืนเดินบ่อย",
+        "walk a lot, shop work",
+        "เดินเยอะ งานหน้าร้าน",
+      ],
+      [
+        "physical",
+        "Physical work",
+        "ใช้แรงงาน",
+        "lifting, labour, sport",
+        "ยกของ งานแรง เล่นกีฬา",
+      ],
+    ]);
+    const days = field(
+      body,
+      t("Gym days per week", "เข้ายิมกี่วันต่อสัปดาห์"),
+      draft.days,
+      {
+        select: [0, 1, 2, 3, 4, 5, 6, 7].map((d) => [
+          String(d),
+          d + " " + t("days", "วัน"),
+        ]),
+      },
+    );
+    const dayNote = el("p", body, "", "muted ob-small");
+    const updateDays = () => {
+      dayNote.textContent =
+        Number(days.value) === 4
+          ? ""
+          : t(
+              "Your plan has four sessions a week (Upper A, Lower A, Upper B, Lower B). With fewer days, run them in order and skip nothing; calories use your real number of gym days.",
+              "ตารางของแอปมี 4 ครั้งต่อสัปดาห์ (บน A, ล่าง A, บน B, ล่าง B) ถ้าไปได้น้อยกว่านี้ ให้ทำตามลำดับต่อกันไปโดยไม่ข้าม ส่วนแคลจะคิดตามจำนวนวันที่คุณไปจริง",
+            );
+    };
+    days.onchange = () => {
+      draft.kcal = draft.fat = null;
+      updateDays();
+    };
+    updateDays();
+    choose("level", t("How long have you trained?", "เล่นเวทมานานแค่ไหน"), [
+      ["beginner", "Beginner", "มือใหม่", "under 1 year", "ไม่ถึง 1 ปี"],
+      ["intermediate", "Intermediate", "กลาง", "1–3 years", "1–3 ปี"],
+      ["advanced", "Advanced", "นาน", "3+ years", "3 ปีขึ้นไป"],
+    ]);
+    nav(() => {
+      draft.days = Number(days.value);
+      go(4);
+    });
+  }
+
+  if (step === 4) {
+    const s = suggestTargets(draft);
+    draft.kcal ??= s.kcal;
+    draft.fat ??= s.fat;
+    el(
+      "p",
+      body,
+      t(
+        "The system calculated your starting targets. Adjust any value.",
+        "ระบบคำนวณค่าเริ่มต้นจากข้อมูลของคุณแล้ว แก้ได้ทุกช่อง",
+      ),
+      "muted",
+    );
+    const plan = goalPlan(draft.weight, draft.target, draft.goal, draft.level);
+    const burn = s.burn;
+    const rec = el("div", body, undefined, "ob-rec");
+    el("small", rec, t("Recommended for you", "แนะนำสำหรับคุณ"));
+    const range = intakeRange(burn, draft.goal, draft.level);
+    el(
+      "strong",
+      rec,
+      range[0].toLocaleString() +
+        "–" +
+        range[1].toLocaleString() +
+        " " +
+        t("kcal a day", "kcal ต่อวัน"),
+    );
+    const recKcal = el("span", rec, "", "ob-chosen");
+    el(
+      "p",
+      rec,
+      t(
+        "kcal is the energy in food. Your body uses about " +
+          burn.toLocaleString() +
+          " kcal a day (" +
+          {
+            sit: "mostly sitting",
+            feet: "on your feet",
+            physical: "physical work",
+          }[draft.life] +
+          ", " +
+          draft.days +
+          " gym days a week).",
+        "kcal คือพลังงานจากอาหาร ร่างกายคุณใช้ประมาณวันละ " +
+          burn.toLocaleString() +
+          " kcal (" +
+          { sit: "นั่งเป็นหลัก", feet: "ยืนเดินบ่อย", physical: "ใช้แรงงาน" }[
+            draft.life
+          ] +
+          " เข้ายิมสัปดาห์ละ " +
+          draft.days +
+          " วัน)",
+      ),
+    );
+    const pace = el("p", rec, "", "ob-pace");
+    const fmtMonth = (weeks) => {
+      const when = new Date();
+      when.setDate(when.getDate() + weeks * 7);
+      return new Intl.DateTimeFormat(t("en-GB", "th-TH"), {
+        month: "long",
+        year: "numeric",
+      }).format(when);
+    };
+    const meals = el("p", rec, "", "muted");
+    const g = el("div", body, undefined, "ob-grid");
+    const kcal = field(
+      g,
+      t("Energy (kcal/day)", "พลังงาน (kcal/วัน)"),
+      draft.kcal,
+      {
+        min: 1200,
+        max: 6500,
+        required: true,
+      },
+    );
+    const fat = field(g, t("Fat (g)", "ไขมัน (ก.)"), draft.fat, {
+      min: 25,
+      max: 180,
+      required: true,
+    });
+    const table = el("div", body, undefined, "ob-calc");
+    const line = (label, value) => {
+      const r = el("div", table);
+      el("span", r, label);
+      return el("b", r, value);
+    };
+    line(t("Protein", "โปรตีน"), s.protein + " g");
+    const carbs = line(t("Carbs", "คาร์บ"), "");
+    line(t("Activity multiplier", "ตัวคูณกิจกรรม"), String(s.activity));
+    const update = () => {
+      const k = num(kcal) || 0;
+      recKcal.textContent =
+        t("You chose ", "คุณเลือก ") +
+        k.toLocaleString() +
+        " kcal" +
+        (k < range[0] || k > range[1]
+          ? t(" · outside the recommended range", " · นอกช่วงที่แนะนำ")
+          : t(" · within the range", " · อยู่ในช่วงที่แนะนำ"));
+      const v = paceFromIntake(k, burn, draft.weight, draft.target);
+      const dir = v.weekly < 0 ? t("lose", "ลด") : t("gain", "ขึ้น");
+      pace.textContent = plan.mismatch
+        ? t(
+            "Your goal weight points the other way from your goal. Go back and check both.",
+            "น้ำหนักเป้าหมายสวนทางกับเป้าหมายที่เลือก ย้อนกลับไปเช็กอีกครั้ง",
+          )
+        : Math.abs(v.weekly) < 0.02
+          ? t(
+              "At this intake your weight stays about the same.",
+              "กินเท่านี้น้ำหนักจะคงที่ประมาณเดิม",
+            )
+          : t(
+              "At " +
+                k.toLocaleString() +
+                " kcal you " +
+                dir +
+                " about " +
+                Math.abs(v.weekly) +
+                " kg a week" +
+                (v.weeks
+                  ? " → " +
+                    draft.target +
+                    " kg in about " +
+                    v.weeks +
+                    " weeks (around " +
+                    fmtMonth(v.weeks) +
+                    ")."
+                  : ", away from your goal weight."),
+              "ที่ " +
+                k.toLocaleString() +
+                " kcal น้ำหนักจะ" +
+                dir +
+                "ประมาณสัปดาห์ละ " +
+                Math.abs(v.weekly) +
+                " กก." +
+                (v.weeks
+                  ? " → ถึง " +
+                    draft.target +
+                    " กก. ในราว " +
+                    v.weeks +
+                    " สัปดาห์ (ประมาณ" +
+                    fmtMonth(v.weeks) +
+                    ")"
+                  : " ซึ่งสวนทางกับน้ำหนักเป้าหมาย"),
+            ) +
+            (v.aggressive
+              ? t(
+                  " Faster than usually advised: more muscle loss when cutting, more fat when gaining.",
+                  " เร็วกว่าที่แนะนำ ถ้าลดเร็วจะเสียกล้ามมากขึ้น ถ้าขึ้นเร็วจะได้ไขมันมากขึ้น",
+                )
+              : "");
+      pace.classList.toggle("warn", v.aggressive || !v.weeks);
+      meals.textContent = t(
+        "For example 3 meals of about " +
+          Math.round(k / 3 / 10) * 10 +
+          " kcal, or 4 of about " +
+          Math.round(k / 4 / 10) * 10 +
+          ".",
+        "เช่น 3 มื้อ มื้อละประมาณ " +
+          Math.round(k / 3 / 10) * 10 +
+          " kcal หรือ 4 มื้อ มื้อละประมาณ " +
+          Math.round(k / 4 / 10) * 10,
+      );
+      const c = Math.round(
+        ((num(kcal) || 0) - s.protein * 4 - (num(fat) || 0) * 9) / 4,
+      );
+      carbs.textContent = c > 0 ? c + " g" : "—";
+    };
+    kcal.oninput = fat.oninput = update;
+    update();
+    el(
+      "p",
+      body,
+      t(
+        "Resting energy (Mifflin–St Jeor) × " +
+          s.activity +
+          " for your activity, then −400 kcal to lose fat or +" +
+          LEVEL[draft.level].surplus +
+          " to build muscle (smaller for experienced lifters, who gain more slowly). It is an estimate: if your 7-day average weight does not move as planned after 2–3 weeks, adjust by 100–200 kcal.",
+        "พลังงานขณะพัก (สูตร Mifflin–St Jeor) × " +
+          s.activity +
+          " ตามกิจกรรมของคุณ แล้วลบ 400 kcal ถ้าลดไขมัน หรือบวก " +
+          LEVEL[draft.level].surplus +
+          " ถ้าเพิ่มกล้าม (คนเล่นนานบวกน้อยกว่า เพราะกล้ามขึ้นช้ากว่า) ตัวเลขนี้เป็นค่าประมาณ ถ้าผ่านไป 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่เป็นตามแผน ให้ปรับขึ้นหรือลง 100–200 kcal",
+      ),
+      "muted ob-small",
+    );
+    const error = el("p", body, "", "danger ob-small");
+    nav(
+      () => {
+        draft.kcal = num(kcal);
+        draft.fat = num(fat);
+        go(5);
+      },
+      t("Confirm", "ยืนยัน"),
+      () => {
+        const ok = num(fat) * 9 + s.protein * 4 < num(kcal);
+        error.textContent = ok
+          ? ""
+          : t(
+              "Energy is too low for this protein and fat.",
+              "พลังงานน้อยเกินสำหรับโปรตีนและไขมันนี้",
+            );
+        return ok;
+      },
+    );
+  }
+
+  if (step === 5) {
+    el(
+      "p",
+      body,
+      t(
+        "Choose the physique you are building. Training days follow it.",
+        "เลือกหุ่นที่อยากเป็น ตารางฝึกจะเน้นตามนี้",
+      ),
+      "muted",
+    );
+    const grid = el("div", body, undefined, "ob-class");
+    const art = {
+      toji: "toji-license",
+      jinwoo: "jinwoo-license",
+      baki: "baki-license",
+      wayne: "wayne-license",
+    };
+    for (const r of refs.filter((x) => x[0] !== "custom")) {
+      const b = button(grid, "", () => {
+        draft.ref = r[0];
+        for (const x of grid.children)
+          x.setAttribute("aria-pressed", String(x === b));
+      });
+      b.setAttribute("aria-pressed", String(draft.ref === r[0]));
+      if (art[r[0]])
+        b.style.backgroundImage = 'url("art/' + art[r[0]] + '-shadow.webp")';
+      el("strong", b, r[0] === "self" ? t("Self-defined", "กำหนดเอง") : r[1]);
+      el("small", b, t(r[5], r[6]));
+    }
+    nav(() => go(6));
+  }
+
+  if (step === 6) {
+    el(
+      "p",
+      body,
+      t(
+        "What can you lift today? Skip anything you have not tested.",
+        "วันนี้ยกได้เท่าไร ท่าไหนยังไม่เคยลองให้เว้นไว้",
+      ),
+      "muted",
+    );
+    const g = el("div", body, undefined, "ob-grid");
+    const lifts = [
+      ["bench-press", t("Bench press 1RM (kg)", "Bench 1RM (กก.)"), 1, 500],
+      ["squat", t("Squat 1RM (kg)", "Squat 1RM (กก.)"), 1, 500],
+      ["deadlift", t("Deadlift 1RM (kg)", "Deadlift 1RM (กก.)"), 1, 500],
+      ["pull-up", t("Pull-ups (max reps)", "ดึงข้อ (ครั้ง)"), 1, 100],
+    ].map(([id, label, min, max]) => [
+      id,
+      field(g, label, draft.lifts[id], {
+        min,
+        max,
+        step: id === "pull-up" ? 1 : 0.5,
+      }),
+    ]);
+    const error = el("p", body, "", "danger ob-small");
+    nav(
+      async () => {
+        for (const [id, i] of lifts) draft.lifts[id] = num(i);
+        try {
+          await finish();
+        } catch (e) {
+          error.textContent = e.message;
+        }
+      },
+      t("Finish assessment", "ประเมินผล"),
+    );
+  }
+
+  async function finish() {
+    const date = isoDay();
+    const lifts = Object.fromEntries(
+      Object.entries(draft.lifts).filter(([, v]) => v > 0),
+    );
+    const next = await commit((s) => {
+      s.profile = {
+        name: draft.name,
+        goal: draft.goal,
+        life: draft.life,
+        days: draft.days,
+        level: draft.level,
+        currency: draft.currency,
+        age: draft.age,
+        height: draft.height,
+        weight: draft.weight,
+        target: draft.target,
+        kcal: draft.kcal,
+        fat: draft.fat,
+        activity: suggestTargets(draft).activity,
+        budget: draft.budget,
+        minutes: draft.minutes,
+        increment: 2.5,
+        sex: draft.sex,
+        week: [...schedule],
+      };
+      if (!s.measures.some((m) => m.date === date))
+        s.measures.push({
+          id: crypto.randomUUID(),
+          date,
+          weight: draft.weight,
+          waist: draft.waist,
+          chest: null,
+          arm: null,
+          shoulder: null,
+        });
+      if (Object.keys(lifts).length) s.baseline = { date, lifts };
+      const ref = refs.find((r) => r[0] === draft.ref);
+      rememberProject(s, {
+        ...activeProject(s),
+        ref: draft.ref,
+        name: (
+          "PROJECT " + (draft.ref === "self" ? draft.name || "SELF" : draft.ref)
+        )
+          .toUpperCase()
+          .slice(0, 80),
+        priority: ref[5] === "Custom" ? "" : ref[5],
+        history: [],
+      });
+    });
+    reveal(next);
+  }
+
+  function reveal(s) {
+    root.replaceChildren();
+    root.classList.add("ob-reveal");
+    const box = el("section", root, undefined, "ob-win");
+    const h = el("div", box, undefined, "ob-title");
+    el("i", h, "!");
+    el("span", h, "ASSESSMENT COMPLETE");
+    const date = isoDay();
+    const hunter = hunterProfile(withBaseline(s, date), date, draft.weight);
+    el("p", box, t("Your hunter rank is", "ระดับฮันเตอร์ของคุณคือ"), "ob-center");
+    const badge = el("div", box, undefined, "ob-rank");
+    crest(badge, hunter?.rank ?? "E");
+    if (hunter)
+      el(
+        "p",
+        box,
+        t(...BUILDS[hunter.build]) +
+          " · " +
+          t("Strength", "แรง") +
+          " " +
+          (hunter.strength ?? "—") +
+          " · " +
+          t("Physique", "รูปร่าง") +
+          " " +
+          hunter.physique,
+        "ob-center muted",
+      );
+    el(
+      "p",
+      box,
+      t(
+        "Log real working sets to rise. Your baseline only sets the starting rank.",
+        "บันทึกเซตจริงเพื่อเลื่อนแรงค์ ค่าเริ่มต้นใช้กำหนดแรงค์แรกเท่านั้น",
+      ),
+      "ob-center ob-small muted",
+    );
+    const enter = button(
+      box,
+      t("Enter the system", "เข้าสู่ระบบ"),
+      () => {
+        root.remove();
+        done("home");
+      },
+      "primary",
+    );
+    enter.focus();
+  }
+
+  root.querySelector("input,button.primary")?.focus();
+}

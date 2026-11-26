@@ -1,0 +1,392 @@
+// Curated literature with stable IDs. Rules describe areas of applicability.
+export const evidenceVersion = "1.0.0";
+export const references = [
+  {
+    id: "acsm-2026",
+    doi: "10.1249/MSS.0000000000003897",
+    url: "https://doi.org/10.1249/MSS.0000000000003897",
+    title:
+      "American College of Sports Medicine Position Stand. Resistance Training Prescription for Muscle Function, Hypertrophy, and Physical Performance in Healthy Adults: An Overview of Reviews",
+    year: 2026,
+    authors: "Currier BS et al.",
+    studyDesign: "Position stand and overview of reviews",
+    population: "Healthy adults in resistance training reviews.",
+    finding:
+      "Progressive resistance training improves strength and muscle size across several prescriptions.",
+    limitation:
+      "Review-level averages cannot set a returning athlete’s initial working load.",
+    confidence: "High",
+    applicability: "General training design for adults.",
+    rules: ["training.progression"],
+  },
+  {
+    id: "pelland-2026",
+    doi: "10.1007/s40279-025-02344-w",
+    url: "https://doi.org/10.1007/s40279-025-02344-w",
+    title:
+      "The Resistance Training Dose Response: Meta-Regressions Exploring the Effects of Weekly Volume and Frequency on Muscle Hypertrophy and Strength Gains",
+    year: 2026,
+    authors: "Pelland JC, Remmert JF, Robinson ZP, Hinson SR, Zourdos MC",
+    studyDesign: "Systematic review and meta-regressions",
+    population: "Participants in longitudinal resistance training studies.",
+    finding:
+      "More weekly sets were associated with greater gains, with diminishing returns. Fractional accounting distinguished direct and indirect work.",
+    limitation:
+      "Study-level dose relationships cannot establish optimal volume or the contribution of a specific exercise for one person.",
+    confidence: "Moderate",
+    applicability: "Track volume and interpret response across sessions.",
+    rules: ["training.volume"],
+  },
+  {
+    id: "robinson-2024",
+    doi: "10.1007/s40279-024-02069-2",
+    url: "https://doi.org/10.1007/s40279-024-02069-2",
+    title:
+      "Exploring the Dose-Response Relationship Between Estimated Resistance Training Proximity to Failure, Strength Gain, and Muscle Hypertrophy: A Series of Meta-Regressions",
+    year: 2024,
+    authors: "Robinson ZP et al.",
+    studyDesign: "Meta-regressions",
+    population: "Adults in resistance training interventions.",
+    finding:
+      "Closer estimated proximity to failure was associated with greater hypertrophy. Strength outcomes had a less clear relationship.",
+    limitation:
+      "Researchers estimated repetitions in reserve across heterogeneous studies. A precise personal threshold cannot be inferred.",
+    confidence: "Moderate",
+    applicability: "Record effort alongside repetitions and technique.",
+    rules: ["training.rir"],
+  },
+  {
+    id: "currier-2023",
+    doi: "10.1136/bjsports-2023-106807",
+    url: "https://doi.org/10.1136/bjsports-2023-106807",
+    title:
+      "Resistance training prescription for muscle strength and hypertrophy in healthy adults: a systematic review and Bayesian network meta-analysis",
+    year: 2023,
+    authors: "Currier BS et al.",
+    studyDesign: "Network meta-analysis",
+    population: "Healthy adults in randomized training trials.",
+    finding:
+      "Strength and size improved across prescriptions. Heavy loading ranked highly for strength and multiple sets ranked highly for growth.",
+    limitation:
+      "Some comparisons were indirect. Rankings do not predict the best regimen for an individual.",
+    confidence: "High",
+    applicability:
+      "Include multiple working sets when available time and recovery permit.",
+    rules: ["training.session"],
+  },
+  {
+    id: "singer-2024",
+    doi: "10.3389/fspor.2024.1429789",
+    url: "https://doi.org/10.3389/fspor.2024.1429789",
+    title:
+      "Give it a rest: a systematic review with Bayesian meta-analysis on the effect of inter-set rest interval duration on muscle hypertrophy",
+    year: 2024,
+    authors: "Singer A et al.",
+    studyDesign: "Bayesian meta-analysis",
+    population: "Healthy adults in nine training studies.",
+    finding:
+      "The pooled estimates suggested a small benefit for intervals longer than sixty seconds.",
+    limitation:
+      "The small evidence base leaves uncertainty about precise intervals and specific exercises.",
+    confidence: "Moderate",
+    applicability: "Reserve realistic rest in a time-limited plan.",
+    rules: ["scheduling.rest"],
+  },
+  {
+    id: "strey-2026",
+    doi: "10.1007/s11332-025-01586-5",
+    url: "https://doi.org/10.1007/s11332-025-01586-5",
+    title:
+      "Muscle hypertrophy from partial repetition at long vs. short muscle length: A systematic review and meta-analysis",
+    year: 2026,
+    authors: "Strey B, Irigoyen A, McMahon G, Pinto RS",
+    studyDesign: "Systematic review and meta-analysis",
+    population: "Participants in eight studies comparing two partial ranges.",
+    finding:
+      "Long-length partial repetitions favored growth compared with short-length partial repetitions.",
+    limitation:
+      "Most evidence concerned knee extensors. The comparison does not establish superiority over a full range.",
+    confidence: "Limited",
+    applicability: "Exercise-library context only.",
+    rules: [],
+  },
+  {
+    id: "varovic-2025",
+    doi: "10.1055/a-2615-4935",
+    url: "https://doi.org/10.1055/a-2615-4935",
+    title:
+      "Does Muscle Length Influence Regional Hypertrophy? A Systematic Review and Meta-Analysis",
+    year: 2025,
+    authors: "Varovic D, Wolf M, Schoenfeld BJ, Steele J, Grgic J, Mikulic P",
+    studyDesign: "Systematic review and meta-analysis",
+    population:
+      "Participants in studies manipulating exercise selection or range of motion.",
+    finding:
+      "Regional differences in pooled size changes were small across measurement sites.",
+    limitation:
+      "Training methods and measured sites varied. Extrapolation to every muscle group is uncertain.",
+    confidence: "Moderate",
+    applicability: "Exercise-library context only.",
+    rules: [],
+  },
+  {
+    id: "wolf-2025",
+    doi: "10.1016/j.smhs.2025.03.001",
+    url: "https://doi.org/10.1016/j.smhs.2025.03.001",
+    title:
+      "Does longer-muscle length resistance training cause greater longitudinal growth in humans? A systematic review",
+    year: 2025,
+    authors: "Wolf M et al.",
+    studyDesign: "Systematic review",
+    population: "Healthy adults training for at least four weeks.",
+    finding:
+      "Some findings favored training at longer muscle lengths for muscle size and fascicle length.",
+    limitation:
+      "Indirect fascicle estimates and mixed results limit inference about longitudinal growth. Published online in 2025 and collected in 2026.",
+    confidence: "Limited",
+    applicability: "Exercise-library context only.",
+    rules: [],
+  },
+  {
+    id: "morton-2018",
+    doi: "10.1136/bjsports-2017-097608",
+    url: "https://doi.org/10.1136/bjsports-2017-097608",
+    title:
+      "A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength in healthy adults",
+    year: 2018,
+    authors: "Morton RW et al.",
+    studyDesign: "Systematic review, meta-analysis and meta-regression",
+    population:
+      "Healthy adults training with resistance and receiving varied protein intakes.",
+    finding:
+      "Supplemental protein modestly augmented training outcomes. Average lean mass benefit leveled off around 1.6 g/kg/day total intake.",
+    limitation:
+      "The estimated breakpoint has uncertainty. Lean mass includes tissue and water, and the result does not specify a personal requirement.",
+    confidence: "Moderate",
+    applicability:
+      "Scale an initial daily target to weight and prioritize food.",
+    rules: ["nutrition.protein"],
+  },
+  {
+    id: "helms-2023",
+    doi: "10.1186/s40798-023-00651-y",
+    url: "https://doi.org/10.1186/s40798-023-00651-y",
+    title:
+      "Effect of Small and Large Energy Surpluses on Strength, Muscle, and Skinfold Thickness in Resistance-Trained Individuals: A Parallel Groups Design",
+    year: 2023,
+    authors: "Helms ER et al.",
+    studyDesign: "Eight-week parallel-group intervention",
+    population: "Resistance-trained adults.",
+    finding:
+      "Faster weight gain more consistently predicted increased skinfold thickness than greater strength or muscle thickness.",
+    limitation:
+      "Small sample and short follow-up limit precision. Skinfolds are indirect measures.",
+    confidence: "Limited",
+    applicability:
+      "Review sustained weight trends before adjusting an intake target.",
+    rules: ["nutrition.trend"],
+  },
+  {
+    id: "jager-2017",
+    doi: "10.1186/s12970-017-0177-8",
+    url: "https://doi.org/10.1186/s12970-017-0177-8",
+    title:
+      "International Society of Sports Nutrition Position Stand: protein and exercise",
+    year: 2017,
+    authors: "Jäger R et al.",
+    studyDesign: "Professional position stand",
+    population: "Healthy exercising people.",
+    finding:
+      "A daily intake around 1.4–2.0 g/kg is generally sufficient for many exercising adults.",
+    limitation:
+      "A position stand synthesizes diverse studies. Training, energy intake and preferences affect application.",
+    confidence: "Moderate",
+    applicability:
+      "Offer practical protein amounts without requiring supplements.",
+    rules: ["nutrition.protein"],
+  },
+  {
+    id: "kreider-2017",
+    doi: "10.1186/s12970-017-0173-z",
+    url: "https://doi.org/10.1186/s12970-017-0173-z",
+    title:
+      "International Society of Sports Nutrition position stand: safety and efficacy of creatine supplementation in exercise, sport, and medicine",
+    year: 2017,
+    authors: "Kreider RB et al.",
+    studyDesign: "Professional position stand",
+    population: "Studies of active people and selected clinical groups.",
+    finding:
+      "Creatine monohydrate can improve high-intensity exercise capacity and support training adaptations.",
+    limitation:
+      "Group findings cannot establish individual medical suitability.",
+    confidence: "Moderate",
+    applicability: "Optional educational material only.",
+    rules: [],
+  },
+  {
+    id: "walsh-2021",
+    doi: "10.1136/bjsports-2020-102025",
+    url: "https://doi.org/10.1136/bjsports-2020-102025",
+    title:
+      "Sleep and the athlete: narrative review and 2021 expert consensus recommendations",
+    year: 2021,
+    authors: "Walsh NP et al.",
+    studyDesign: "Narrative review and expert consensus",
+    population: "Athletes across sports.",
+    finding:
+      "Sleep needs and barriers vary across individuals and training contexts.",
+    limitation:
+      "The review does not validate a numerical readiness scale or any workout decision threshold.",
+    confidence: "Moderate",
+    applicability: "Record sleep as one input to training decisions.",
+    rules: ["recovery.checkin"],
+  },
+  {
+    id: "mifflin-1990",
+    doi: "10.1093/ajcn/51.2.241",
+    url: "https://doi.org/10.1093/ajcn/51.2.241",
+    title:
+      "A new predictive equation for resting energy expenditure in healthy individuals",
+    year: 1990,
+    authors: "Mifflin MD, St Jeor ST, Hill LA, Scott BJ, Daugherty SA, Koh YO",
+    studyDesign: "Prediction-equation derivation",
+    population: "498 healthy adults, ages 19–78, across two weight groups.",
+    finding:
+      "Weight, height, age and equation sex can estimate resting energy expenditure.",
+    limitation:
+      "Individual prediction error remains. Daily energy needs additionally include activity and other expenditure.",
+    confidence: "Moderate",
+    applicability: "Display a resting estimate for applicable adult profiles.",
+    rules: ["nutrition.resting-energy"],
+  },
+  {
+    id: "ogasawara-2013",
+    doi: "10.1007/s00421-012-2511-9",
+    url: "https://doi.org/10.1007/s00421-012-2511-9",
+    title:
+      "Comparison of muscle hypertrophy following 6-month of continuous and periodic strength training",
+    year: 2013,
+    authors: "Ogasawara R, Yasuda T, Ishii N, Abe T",
+    studyDesign: "Randomized training study",
+    population: "14 young men.",
+    finding:
+      "Repeated three-week pauses followed by six-week training blocks produced similar final muscle growth to continuous training.",
+    limitation:
+      "Bench press training and short interruptions limit relevance to longer interruptions.",
+    confidence: "Limited",
+    applicability:
+      "Return conservatively and use present-day performance to guide loads.",
+    rules: ["training.reconditioning"],
+  },
+  {
+    id: "schumann-2022",
+    doi: "10.1007/s40279-021-01587-7",
+    url: "https://doi.org/10.1007/s40279-021-01587-7",
+    title:
+      "Compatibility of Concurrent Aerobic and Strength Training for Skeletal Muscle Size and Function: An Updated Systematic Review and Meta-Analysis",
+    year: 2022,
+    authors: "Schumann M et al.",
+    studyDesign: "Systematic review and meta-analysis",
+    population: "Adults in concurrent training studies.",
+    finding:
+      "Aerobic and resistance training were generally compatible for muscle size and maximal strength. Explosive adaptations could be attenuated.",
+    limitation: "Training protocols and outcome measures differed.",
+    confidence: "Moderate",
+    applicability: "Scheduling context only.",
+    rules: [],
+  },
+  {
+    id: "saw-2016",
+    doi: "10.1136/bjsports-2015-094758",
+    url: "https://doi.org/10.1136/bjsports-2015-094758",
+    title:
+      "Monitoring the athlete training response: subjective self-reported measures trump commonly used objective measures: a systematic review",
+    year: 2016,
+    authors: "Saw AE, Main LC, Gastin PB",
+    studyDesign: "Systematic review",
+    population: "Athletes in training monitoring studies.",
+    finding:
+      "Subjective well-being measures often changed alongside training load.",
+    limitation:
+      "A single check-in cannot diagnose illness or predict the ability to perform a session.",
+    confidence: "Moderate",
+    applicability: "Track repeated subjective assessments.",
+    rules: ["recovery.checkin"],
+  },
+  {
+    id: "shcherbina-2017",
+    doi: "10.3390/jpm7020003",
+    url: "https://doi.org/10.3390/jpm7020003",
+    title:
+      "Accuracy in Wrist-Worn, Sensor-Based Measurements of Heart Rate and Energy Expenditure in a Diverse Cohort",
+    year: 2017,
+    authors: "Shcherbina A et al.",
+    studyDesign: "Laboratory device validation",
+    population: "Adults using seven commercial wearables.",
+    finding:
+      "Energy expenditure estimates were less reliable than heart-rate estimates across tested devices and activities.",
+    limitation:
+      "Findings are device-specific and cannot validate an untested wearable model.",
+    confidence: "Moderate",
+    applicability: "Keep device estimates optional.",
+    rules: [],
+  },
+  {
+    id: "huang-2025",
+    doi: "10.1016/j.jesf.2025.07.006",
+    url: "https://doi.org/10.1016/j.jesf.2025.07.006",
+    title:
+      "Autoregulated resistance training for maximal strength enhancement: A systematic review and network meta-analysis",
+    year: 2025,
+    authors: "Huang Z, Sun J, Li D, Chen C, Wang D",
+    studyDesign: "Network meta-analysis",
+    population: "Participants in maximal strength training studies.",
+    finding:
+      "Training protocols that adapt load or effort to performance can improve maximal strength.",
+    limitation:
+      "Network comparisons do not validate this application’s double-progression rules or a specific increment.",
+    confidence: "Moderate",
+    applicability: "Use logged performance to inform decisions.",
+    rules: ["training.progression"],
+  },
+  {
+    id: "mountjoy-2023",
+    doi: "10.1136/bjsports-2023-106994",
+    url: "https://doi.org/10.1136/bjsports-2023-106994",
+    title:
+      "2023 International Olympic Committee's (IOC) consensus statement on Relative Energy Deficiency in Sport (REDs)",
+    year: 2023,
+    authors: "Mountjoy M et al.",
+    studyDesign: "IOC consensus statement",
+    population: "Female and male athletes.",
+    finding:
+      "Problematic low energy availability can adversely affect health and performance.",
+    limitation:
+      "Diagnosis and clinical risk stratification require professional evaluation.",
+    confidence: "Moderate",
+    applicability:
+      "Review unexplained weight loss before suggesting dietary changes.",
+    rules: ["nutrition.trend"],
+  },
+  {
+    id: "iom-2001",
+    doi: "10.17226/10026",
+    url: "https://doi.org/10.17226/10026",
+    title:
+      "Dietary Reference Intakes for Vitamin A, Vitamin K, Arsenic, Boron, Chromium, Copper, Iodine, Iron, Manganese, Molybdenum, Nickel, Silicon, Vanadium, and Zinc",
+    year: 2001,
+    authors: "Institute of Medicine",
+    studyDesign: "Expert dietary reference report",
+    population: "Healthy US and Canadian populations across life stages.",
+    finding: "Micronutrient planning values vary with age, sex and life stage.",
+    limitation:
+      "Intake records alone cannot establish deficiency. Country-specific guidance can differ.",
+    confidence: "Moderate",
+    applicability: "Food-library context only.",
+    rules: [],
+  },
+].map((record) => ({
+  ...record,
+  verificationStatus: "Publication record and findings checked",
+  reviewedAt: "2026-11-24",
+}));
