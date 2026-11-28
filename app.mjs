@@ -264,6 +264,132 @@ function saveError(err) {
     );
   return t("Could not save: ", "บันทึกไม่ได้: ") + m;
 }
+/** In-app SYSTEM window that asks before a quest is marked done. */
+function systemConfirm(title, body, okLabel) {
+  return new Promise((resolve) => {
+    const back = el("div", document.body, undefined, "sys-modal");
+    const win = el("div", back, undefined, "sys-window");
+    win.setAttribute("role", "alertdialog");
+    win.setAttribute("aria-modal", "true");
+    el("small", win, "SYSTEM", "sys-tag");
+    const h = el("h2", win, title);
+    h.id = "sys-title";
+    win.setAttribute("aria-labelledby", "sys-title");
+    if (body) el("p", win, body, "muted");
+    const row2 = el("div", win, undefined, "sys-actions");
+    const done = (v) => {
+      back.remove();
+      document.removeEventListener("keydown", key);
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === "Escape") done(false);
+    };
+    document.addEventListener("keydown", key);
+    const no = el("button", row2, t("Cancel", "ยกเลิก"));
+    no.type = "button";
+    no.onclick = () => done(false);
+    const yes = el(
+      "button",
+      row2,
+      okLabel || t("I did it", "ทำแล้ว"),
+      "primary",
+    );
+    yes.type = "button";
+    yes.onclick = () => done(true);
+    back.onclick = (e) => {
+      if (e.target === back) done(false);
+    };
+    yes.focus();
+  });
+}
+const XP_PER_LEVEL = 300;
+/** Centre-screen XP ring: counts the gain and fills from the old level
+ * progress to the new one, passing through LEVEL UP when a level fills. */
+function xpBurst(before, after) {
+  document.querySelector(".xp-burst")?.remove();
+  const back = el("div", document.body, undefined, "xp-burst");
+  back.setAttribute("role", "status");
+  const card = el("div", back, undefined, "xp-card");
+  el("small", card, "QUEST COMPLETE", "sys-tag");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 140 140");
+  svg.classList.add("xp-ring");
+  const R = 58,
+    C = 2 * Math.PI * R;
+  for (const cls of ["xp-track", "xp-fill"]) {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "70");
+    c.setAttribute("cy", "70");
+    c.setAttribute("r", String(R));
+    c.setAttribute("class", cls);
+    svg.append(c);
+  }
+  const fill = /** @type {SVGCircleElement} */ (svg.querySelector(".xp-fill"));
+  fill.style.strokeDasharray = String(C);
+  card.append(svg);
+  const mid = el("div", card, undefined, "xp-mid");
+  el("small", mid, t("Level", "เลเวล"));
+  const lvl = el("strong", mid, "");
+  const gain = el("p", card, "", "xp-gain");
+  const line = el("p", card, "", "xp-progress");
+  const left = el("p", card, "", "muted xp-left");
+  const flash = el("p", card, "", "xp-levelup");
+  const show = (xp, counted) => {
+    const level = 1 + Math.floor(xp / XP_PER_LEVEL);
+    const into = xp % XP_PER_LEVEL;
+    lvl.textContent = String(level);
+    fill.style.strokeDashoffset = String(C * (1 - into / XP_PER_LEVEL));
+    gain.textContent = "+" + Math.round(counted) + " XP";
+    line.textContent =
+      Math.round(into) +
+      " / " +
+      XP_PER_LEVEL +
+      " · " +
+      Math.round((into / XP_PER_LEVEL) * 100) +
+      "%";
+    left.textContent = t(
+      Math.round(XP_PER_LEVEL - into) + " XP to level " + (level + 1),
+      "อีก " + Math.round(XP_PER_LEVEL - into) + " XP ขึ้นเลเวล " + (level + 1),
+    );
+    return level;
+  };
+  const startLevel = 1 + Math.floor(before / XP_PER_LEVEL);
+  let shownLevel = show(before, 0);
+  const close = () => back.remove();
+  back.onclick = close;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finish = () => {
+    show(after, after - before);
+    const end = 1 + Math.floor(after / XP_PER_LEVEL);
+    if (end > startLevel) {
+      flash.textContent = "LEVEL UP · " + t("Level ", "เลเวล ") + end;
+      card.classList.add("leveled");
+    }
+    setTimeout(close, end > startLevel ? 4200 : 3000);
+  };
+  if (reduce) return finish();
+  const dur = 1300,
+    t0 = performance.now();
+  const step = (now) => {
+    if (!back.isConnected) return;
+    const k = Math.min(1, (now - t0) / dur);
+    const ease = 1 - (1 - k) ** 3;
+    const xp = before + (after - before) * ease;
+    const level = show(xp, xp - before);
+    if (level > shownLevel) {
+      shownLevel = level;
+      flash.textContent = "LEVEL UP · " + t("Level ", "เลเวล ") + level;
+      card.classList.remove("leveled");
+      void card.clientWidth;
+      card.classList.add("leveled");
+    }
+    if (k < 1) requestAnimationFrame(step);
+    else finish();
+  };
+  requestAnimationFrame(step);
+}
 async function save(fn) {
   const previous = state.profile ? xp() : null;
   const previousRank = hunterRank();
@@ -285,6 +411,7 @@ async function save(fn) {
       notice.classList.remove("celebrate");
       void notice.clientWidth;
       notice.classList.add("celebrate");
+      xpBurst(previous.xp, now.xp);
     }
     const rankNow = hunterRank();
     const order = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
@@ -751,14 +878,24 @@ let restUntil = 0,
   restTicker;
 /** Close today's training quest; an early finish earns half the reward. */
 async function finishWorkout(complete) {
+  const reward = complete ? QUEST_XP.training : QUEST_XP.training / 2;
   if (
-    !complete &&
-    !confirm(
-      t(
-        "Some planned sets are not logged. Finish now for half the reward?",
-        "ยังบันทึกเซตไม่ครบตามแผน จบตอนนี้จะได้รางวัลครึ่งเดียว ยืนยันไหม",
-      ),
-    )
+    !(await systemConfirm(
+      complete
+        ? t("Finish today's workout?", "จบการฝึกวันนี้?")
+        : t("Finish early?", "จบก่อนครบแผน?"),
+      complete
+        ? t(
+            "Confirm you trained today. Reward +" + reward + " XP",
+            "ยืนยันว่าฝึกวันนี้จริง · รางวัล +" + reward + " XP",
+          )
+        : t(
+            "Some planned sets are not logged. You get half the reward: +" +
+              reward +
+              " XP",
+            "ยังบันทึกเซตไม่ครบตามแผน จะได้รางวัลครึ่งเดียว: +" + reward + " XP",
+          ),
+    ))
   )
     return;
   const started = workoutStart();
@@ -1295,7 +1432,20 @@ function training() {
         " · +" +
         QUEST_XP.recovery +
         " XP",
-      () => record("quests", { kind: "recovery" }, true),
+      async () => {
+        if (
+          await systemConfirm(
+            t("Rest / recovery done?", "พักฟื้นวันนี้แล้ว?"),
+            t(
+              "Confirm you took today as planned. Reward +" +
+                QUEST_XP.recovery +
+                " XP",
+              "ยืนยันว่าพักหรือฟื้นตัวตามแผนจริง · รางวัล +" + QUEST_XP.recovery + " XP",
+            ),
+          )
+        )
+          await record("quests", { kind: "recovery" }, true);
+      },
       true,
     );
   if (!onDate("quests").length && !rest && complete) {
@@ -1360,7 +1510,10 @@ function sideQuests(r, plan) {
               (x) => !(x.date === date && x.kind === kind),
             );
           })
-        : record("sides", { kind }),
+        : systemConfirm(
+            t("Did you do this?", "ทำภารกิจนี้จริงไหม?"),
+            t(q.en, q.th) + " · +" + q.xp + " XP",
+          ).then((ok) => (ok ? record("sides", { kind }) : undefined)),
     );
     b.classList.add("side-quest");
     b.setAttribute("aria-pressed", String(done));

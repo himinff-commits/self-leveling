@@ -3219,3 +3219,138 @@ body.focused .program-links {
   color: var(--dim);
   font-size: 14px;
 }
+
+/* SYSTEM confirm window and centre-screen XP ring */
+.sys-modal,
+.xp-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(2 5 12 / 0.72);
+  animation: sys-fade 0.18s ease-out;
+}
+.sys-window,
+.xp-card {
+  width: min(340px, 100%);
+  padding: 20px;
+  border: 1px solid var(--cyan);
+  border-radius: 12px;
+  background: var(--surf);
+  box-shadow:
+    0 0 0 1px rgb(115 213 255 / 0.15),
+    0 0 32px rgb(67 140 255 / 0.25);
+  text-align: center;
+  animation: sys-pop 0.22s ease-out;
+}
+.sys-tag {
+  display: block;
+  color: var(--cyan);
+  font: 600 12px / 1 var(--display);
+  letter-spacing: 0.2em;
+}
+.sys-window h2 {
+  margin: 10px 0 6px;
+  font-size: 20px;
+}
+.sys-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+.sys-actions button {
+  min-height: 46px;
+}
+.xp-card {
+  position: relative;
+}
+.xp-ring {
+  display: block;
+  width: 168px;
+  height: 168px;
+  margin: 12px auto 0;
+  transform: rotate(-90deg);
+}
+.xp-track,
+.xp-fill {
+  fill: none;
+  stroke-width: 10;
+}
+.xp-track {
+  stroke: var(--line);
+}
+.xp-fill {
+  stroke: var(--cyan);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgb(115 213 255 / 0.6));
+}
+.xp-mid {
+  position: absolute;
+  top: 74px;
+  left: 0;
+  right: 0;
+  display: grid;
+  height: 90px;
+  place-content: center;
+}
+.xp-mid small {
+  color: var(--dim);
+  font-size: 13px;
+}
+.xp-mid strong {
+  font: 700 44px / 1 var(--display);
+}
+.xp-gain {
+  margin: 10px 0 0;
+  color: var(--cyan);
+  font: 700 26px / 1.2 var(--display);
+}
+.xp-card .xp-progress {
+  font-size: 15px;
+  text-align: center;
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.xp-left {
+  margin: 2px 0 0;
+}
+.xp-levelup {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  color: var(--ice);
+  font: 700 18px / 1.2 var(--display);
+  letter-spacing: 0.08em;
+}
+.xp-card.leveled {
+  animation: xp-flash 0.6s ease-out;
+}
+@keyframes sys-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sys-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes xp-flash {
+  0% {
+    box-shadow:
+      0 0 0 2px var(--ice),
+      0 0 60px rgb(182 223 255 / 0.8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sys-modal,
+  .xp-burst,
+  .sys-window,
+  .xp-card,
+  .xp-card.leveled {
+    animation: none;
+  }
+}
