@@ -316,12 +316,6 @@ export function renderOnboarding({
       },
     );
     const money = el("div", body, undefined, "ob-grid");
-    const budget = field(
-      money,
-      t("Daily food budget", "งบอาหารต่อวัน"),
-      draft.budget,
-      { min: 0, max: 99999, required: true },
-    );
     const currency = field(money, t("Currency", "สกุลเงิน"), draft.currency, {
       select: [
         ["TRY", "TRY ₺"],
@@ -342,7 +336,6 @@ export function renderOnboarding({
       Object.assign(draft, {
         target: num(target),
         minutes: num(minutes),
-        budget: num(budget),
         currency: currency.value,
       });
       go(3);
@@ -643,11 +636,13 @@ export function renderOnboarding({
       "muted",
     );
     const grid = el("div", body, undefined, "ob-class");
+    // Same artwork as the Transformation page presets.
     const art = {
-      toji: "toji-license",
-      jinwoo: "jinwoo-license",
-      baki: "baki-license",
-      wayne: "wayne-license",
+      toji: "reference-toji",
+      jinwoo: "reference-jinwoo",
+      baki: "reference-baki",
+      wayne: "reference-wayne",
+      self: "reference-self",
     };
     for (const r of refs.filter((x) => x[0] !== "custom")) {
       const b = button(grid, "", () => {
@@ -657,7 +652,10 @@ export function renderOnboarding({
       });
       b.setAttribute("aria-pressed", String(draft.ref === r[0]));
       if (art[r[0]])
-        b.style.backgroundImage = 'url("art/' + art[r[0]] + '-shadow.webp")';
+        b.style.backgroundImage =
+          'linear-gradient(transparent 35%, rgb(3 6 14 / 0.88)), url("art/' +
+          art[r[0]] +
+          '.webp")';
       el("strong", b, r[0] === "self" ? t("Self-defined", "กำหนดเอง") : r[1]);
       el("small", b, t(r[5], r[6]));
     }
