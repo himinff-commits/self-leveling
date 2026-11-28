@@ -3354,3 +3354,85 @@ body.focused .program-links {
     animation: none;
   }
 }
+
+/* Solo Leveling style system window (draft A): glowing blue panel, lit title bar */
+.ob-win {
+  border: 2px solid #cfe2ff;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #0f2a66f2, #0a1c48f2);
+  box-shadow:
+    0 0 0 1px #7fb0ff,
+    0 0 24px 4px #2f6bffaa,
+    0 0 70px 14px #2448ff44,
+    inset 0 0 26px #6fa4ff33;
+}
+.ob-win::before,
+.ob-win::after {
+  display: none;
+}
+.ob-title {
+  border: 1px solid #d6e6ff;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #5d93ff, #3a72f2);
+  box-shadow:
+    0 0 14px #9fc2ff,
+    inset 0 1px 0 #e6f0ff;
+  padding: 8px;
+  color: #fff;
+  text-shadow: 0 0 8px #cfe2ff;
+}
+.ob-title i {
+  border-color: #fff;
+}
+.ob-win.ob-alert {
+  background: linear-gradient(180deg, #2a6bff 0%, #1747d8 55%, #123bb8 100%);
+  box-shadow:
+    0 0 0 1px #7fb0ff,
+    0 0 28px 6px #2f6bffcc,
+    0 0 80px 20px #2448ff66,
+    inset 0 0 30px #9cc4ff66;
+}
+.ob-alert .ob-hero {
+  font-family: -apple-system, "Segoe UI", "Bahnschrift", sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 10px #9cc4ff;
+  margin: 12px 0 2px;
+}
+.ob-player {
+  color: #b8ff5c;
+  text-shadow: 0 0 10px #8cff3a;
+}
+.ob-alert .muted {
+  color: #cfe0ff;
+}
+.ob-alert .ob-yesno button {
+  border: 1.5px solid #dbe9ff;
+  background: #0e2f9c;
+  color: #fff;
+}
+.ob-alert .ob-yesno button.primary {
+  background: #eaf4ff;
+  color: #0d2a8a;
+  box-shadow: 0 0 14px #cfe2ff;
+}
+/* The in-app SYSTEM confirm and XP windows share the same frame */
+.sys-window,
+.xp-card {
+  border: 2px solid #cfe2ff;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #0f2a66, #0a1c48);
+  box-shadow:
+    0 0 0 1px #7fb0ff,
+    0 0 24px 4px #2f6bffaa,
+    0 0 70px 14px #2448ff44;
+}
+.sys-tag {
+  margin: -4px -4px 0;
+  padding: 7px;
+  border: 1px solid #d6e6ff;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #5d93ff, #3a72f2);
+  box-shadow: 0 0 14px #9fc2ff;
+  color: #fff;
+}

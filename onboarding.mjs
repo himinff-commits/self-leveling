@@ -1,4 +1,4 @@
-/** First-run flow: SYSTEM → REGISTER → OBJECTIVE → ANALYSIS → CLASS → ASSESSMENT → rank reveal.
+/** First-run flow: SYSTEM → REGISTER → OBJECTIVE → ANALYSIS → PHYSIQUE → ASSESSMENT → rank reveal.
  * Everything stays on this device; the result is an ordinary profile the player can edit in Settings. */
 import {
   schedule,
@@ -105,10 +105,11 @@ export function renderOnboarding({
     "OBJECTIVE",
     "ACTIVITY",
     "ANALYSIS",
-    "CLASS",
+    "PHYSIQUE",
     "ASSESSMENT",
   ];
-  el("span", head, titles[step]);
+  el("span", head, step === 0 ? "ALERT" : titles[step]);
+  if (step === 0) win.classList.add("ob-alert");
   const body = el("div", win, undefined, "ob-body");
   const dots = el("div", root, undefined, "ob-dots");
   for (const [i] of titles.entries())
@@ -146,8 +147,13 @@ export function renderOnboarding({
       t("A new player has been detected.", "ตรวจพบผู้เล่นใหม่"),
       "ob-center ob-line",
     );
-    const hero = el("h2", body, calm ? "WELCOME, PLAYER" : "", "ob-hero");
+    const hero = el("h2", body, undefined, "ob-hero");
     hero.setAttribute("aria-label", "WELCOME, PLAYER");
+    // [WELCOME, PLAYER.] with PLAYER lit green, as in the system window of the series.
+    const parts = ["[WELCOME, ", "PLAYER.", "]"].map((x, i) =>
+      el("span", hero, calm ? x : "", i === 1 ? "ob-player" : ""),
+    );
+    for (const p of parts) p.setAttribute("aria-hidden", "true");
     el(
       "p",
       body,
@@ -175,13 +181,19 @@ export function renderOnboarding({
       decline.disabled = true;
     });
     if (!calm) {
-      const text = "WELCOME, PLAYER";
+      const pieces = ["[WELCOME, ", "PLAYER.", "]"];
+      const total = pieces.join("").length;
       let n = 0;
       setTimeout(() => {
         const timer = setInterval(() => {
           if (!hero.isConnected) return clearInterval(timer);
-          hero.textContent = text.slice(0, ++n);
-          if (n >= text.length) clearInterval(timer);
+          n++;
+          let left = n;
+          for (const [i, x] of pieces.entries()) {
+            parts[i].textContent = x.slice(0, Math.max(0, left));
+            left -= x.length;
+          }
+          if (n >= total) clearInterval(timer);
         }, 70);
       }, 1300);
     }
@@ -762,7 +774,7 @@ export function renderOnboarding({
     el("span", h, "ASSESSMENT COMPLETE");
     const date = isoDay();
     const hunter = hunterProfile(withBaseline(s, date), date, draft.weight);
-    el("p", box, t("Your hunter rank is", "ระดับฮันเตอร์ของคุณคือ"), "ob-center");
+    el("p", box, t("Your lifter rank is", "ระดับลิฟเตอร์ของคุณคือ"), "ob-center");
     const badge = el("div", box, undefined, "ob-rank");
     crest(badge, hunter?.rank ?? "E");
     if (hunter)

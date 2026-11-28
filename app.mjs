@@ -417,8 +417,8 @@ async function save(fn) {
     const order = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
     if (previousRank && order.indexOf(rankNow) > order.indexOf(previousRank)) {
       notice.textContent = t(
-        "Hunter rank up · " + previousRank + " → " + rankNow,
-        "แรงค์ฮันเตอร์เพิ่ม · " + previousRank + " → " + rankNow,
+        "Lifter rank up · " + previousRank + " → " + rankNow,
+        "แรงก์ลิฟเตอร์เพิ่ม · " + previousRank + " → " + rankNow,
       );
       notice.classList.remove("celebrate");
       void notice.clientWidth;
@@ -646,8 +646,8 @@ function render() {
   crest(idBox, hunterNow?.rank ?? "E");
   const idText = el("div", idBox);
   if (state.profile?.name) el("b", idText, state.profile.name);
-  el("small", idText, t("Hunter rank", "แรงก์ฮันเตอร์"));
-  idBox.title = t("Hunter rank", "แรงก์ฮันเตอร์") + " " + (hunterNow?.rank ?? "—");
+  el("small", idText, t("Lifter rank", "แรงก์ลิฟเตอร์"));
+  idBox.title = t("Lifter rank", "แรงก์ลิฟเตอร์") + " " + (hunterNow?.rank ?? "—");
   idBox.onclick = () => go("status");
   nav.replaceChildren();
   main.replaceChildren();
@@ -1839,7 +1839,7 @@ function status() {
   b.classList.add("status-banner");
   const dial = el("div", b, undefined, "rank-orbit");
   crest(dial, rank);
-  el("span", dial, t("HUNTER RANK", "แรงก์ฮันเตอร์"));
+  el("span", dial, t("LIFTER RANK", "แรงก์ลิฟเตอร์"));
   node(
     b,
     "p",
