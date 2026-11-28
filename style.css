@@ -3157,3 +3157,65 @@ body.focused .program-links {
   color: var(--dim);
   font-size: 14px;
 }
+
+/* Week preview on the training page */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 4px 0 12px;
+}
+.week-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surf);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.week-pill b {
+  font-size: 13px;
+}
+.week-pill span {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.week-pill.off {
+  background: transparent;
+}
+.week-pill.today b {
+  color: var(--cyan);
+}
+.week-pill.on {
+  border: 2px solid var(--blue);
+  background: var(--up);
+}
+.week-pill.on span {
+  color: var(--ice);
+}
+#week-preview h3 {
+  margin: 0 0 2px;
+  font-size: 17px;
+}
+.week-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.week-list li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.week-list li span {
+  color: var(--dim);
+  font-size: 14px;
+}

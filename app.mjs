@@ -157,6 +157,7 @@ const msg = (p, s) => el("p", p, s, "muted");
 const onDate = (key, d = date) => state[key].filter((x) => x.date === d);
 function go(v) {
   page = v;
+  previewDay = null;
   drawerOpen = false;
   focusMission = false;
   window.scrollTo(0, 0);
@@ -1098,6 +1099,7 @@ function training() {
     );
   if (r.mode === "unknown")
     btn(b, t("Check in", "ประเมินวันนี้"), () => go("recovery"));
+  weekPreview(main);
   if (plan.items.length) {
     const d = el("details", main);
     el("summary", d, t("Adjust exercises", "เปลี่ยนท่าฝึก"));
@@ -1962,6 +1964,119 @@ async function restoreBackup(fileObj) {
       t("This backup could not be restored: ", "กู้คืนไฟล์นี้ไม่ได้: ") + e.message,
     );
   }
+}
+let previewDay = null;
+const restText = (sec) => {
+  if (sec < 90) return t(sec + " s rest", "พัก " + sec + " วิ");
+  const m = Math.round(sec / 30) / 2;
+  return t(m + " min rest", "พัก " + m + " นาที");
+};
+/** The week at a glance on the training page: tap a day to see its exercises,
+ * sets and reps before checking in. Planned sets assume normal readiness. */
+function weekPreview(parent) {
+  const week = state.profile.week ?? schedule;
+  const todayIdx = (new Date(date + "T12:00:00").getDay() + 6) % 7;
+  const pick = previewDay ?? todayIdx;
+  const short =
+    state.lang === "th"
+      ? ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"]
+      : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const shortMode = {
+    upperA: ["Up A", "บน A"],
+    upperB: ["Up B", "บน B"],
+    lowerA: ["Low A", "ล่าง A"],
+    lowerB: ["Low B", "ล่าง B"],
+    recovery: ["Recov", "ฟื้น"],
+    rest: ["Rest", "พัก"],
+  };
+  const b = box(parent, t("This week", "แผนสัปดาห์นี้"));
+  b.id = "week-preview";
+  const strip = el("div", b, undefined, "week-strip");
+  strip.setAttribute("role", "tablist");
+  for (const [i, mode] of week.entries()) {
+    const c = el("button", strip, undefined, "week-pill");
+    c.type = "button";
+    c.setAttribute("role", "tab");
+    c.setAttribute("aria-selected", String(i === pick));
+    if (i === pick) c.classList.add("on");
+    if (i === todayIdx) c.classList.add("today");
+    if (mode === "rest" || mode === "recovery") c.classList.add("off");
+    el("b", c, short[i]);
+    el("span", c, t(...shortMode[mode]));
+    c.onclick = () => {
+      previewDay = i;
+      render();
+      document
+        .getElementById("week-preview")
+        ?.scrollIntoView({ block: "nearest" });
+    };
+  }
+  const d = shiftDay(date, pick - todayIdx);
+  const mode = week[pick];
+  el(
+    "h3",
+    b,
+    (pick === todayIdx ? t("Today", "วันนี้") : short[pick]) +
+      " · " +
+      t(...days[mode]),
+  );
+  const plan = session(
+    d,
+    state.profile.minutes,
+    { mode: "ready", score: null },
+    exercises,
+    week,
+    standingSwaps(state, d),
+    state.phase?.level || 0,
+    activeProject(state).ref,
+  );
+  if (!plan.items.length) {
+    msg(
+      b,
+      mode === "recovery"
+        ? t(
+            "Light day: walk, mobility or easy cardio. Log it as the recovery mission.",
+            "วันเบา ๆ: เดิน ยืดเหยียด หรือคาร์ดิโอเบา ๆ แล้วกดยืนยันภารกิจฟื้นตัว",
+          )
+        : t("Rest day. Sleep and eat well.", "วันพัก นอนให้พอ กินให้ครบ"),
+    );
+    return;
+  }
+  const sets = plan.items.reduce((a, i) => a + i.count, 0);
+  msg(
+    b,
+    plan.items.length +
+      t(" exercises · ", " ท่า · ") +
+      sets +
+      t(" sets · about ", " เซต · ประมาณ ") +
+      plan.minutes +
+      t(" min", " นาที"),
+  );
+  const list = el("ol", b, undefined, "week-list");
+  for (const item of plan.items) {
+    const e = exercises.find((x) => x.id === item.id);
+    const li = el("li", list);
+    el("strong", li, langName(e));
+    el(
+      "span",
+      li,
+      item.count +
+        " × " +
+        e.range.join("–") +
+        t(" reps", " ครั้ง") +
+        " · " +
+        restText(e.rest) +
+        " · RIR " +
+        item.rir,
+    );
+  }
+  msg(
+    b,
+    t(
+      "Planned for normal readiness. If your check-in is low, sets are reduced.",
+      "แผนนี้คือถ้าความพร้อมปกติ ถ้าเช็คอินแล้วความพร้อมต่ำ ระบบจะลดเซตให้",
+    ),
+  );
 }
 let moving = null;
 /** Day-by-day schedule: pick each day's session, move a session to another
