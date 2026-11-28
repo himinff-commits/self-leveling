@@ -210,6 +210,25 @@ export function validate(s) {
     )
       throw Error("Invalid muscle weights.");
   }
+  if (
+    s.programSwaps !== undefined &&
+    (!s.programSwaps ||
+      typeof s.programSwaps !== "object" ||
+      Array.isArray(s.programSwaps) ||
+      !Object.entries(s.programSwaps).every(
+        ([day, m]) =>
+          ["upperA", "upperB", "lowerA", "lowerB"].includes(day) &&
+          m &&
+          typeof m === "object" &&
+          Object.entries(m).every(
+            ([a, b]) =>
+              /^[a-z0-9-]+$/.test(a) &&
+              typeof b === "string" &&
+              /^[a-z0-9-]+$/.test(b),
+          ),
+      ))
+  )
+    throw Error("Invalid exercise substitution.");
   for (const [day, swaps] of Object.entries(s.swaps ?? {})) {
     if (
       !date(day) ||

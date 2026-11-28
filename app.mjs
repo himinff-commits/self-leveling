@@ -28,6 +28,7 @@ import {
   shiftDay,
   withBaseline,
   projectPrograms,
+  programDays,
   BW_SWAPS,
   paceFromIntake,
   streak,
@@ -172,11 +173,23 @@ function context() {
     r,
     exercises,
     state.profile.week,
-    { ...(state.bwLifts ? BW_SWAPS : {}), ...(state.swaps?.[date] || {}) },
+    standingSwaps(state, date),
     state.phase?.level || 0,
     activeProject(state).ref,
   );
   return { r, plan };
+}
+/** Swaps that apply on a date: bodyweight preference, then the player's standing
+ * swaps for that session type, then one-off swaps made on the day itself. */
+function standingSwaps(s, d) {
+  const day = (s.profile?.week ?? schedule)[
+    (new Date(d + "T12:00:00").getDay() + 6) % 7
+  ];
+  return {
+    ...(s.bwLifts ? BW_SWAPS : {}),
+    ...(s.programSwaps?.[day] || {}),
+    ...(s.swaps?.[d] || {}),
+  };
 }
 function currentWeight() {
   return (
@@ -315,7 +328,7 @@ function record(key, data, unique = false) {
           r,
           exercises,
           s.profile.week,
-          { ...(s.bwLifts ? BW_SWAPS : {}), ...(s.swaps?.[date] || {}) },
+          standingSwaps(s, date),
           s.phase?.level || 0,
           activeProject(s).ref,
         ),
@@ -1016,9 +1029,10 @@ function training() {
   btn(programLinks, t("Change project", "เปลี่ยนโปรเจกต์"), () =>
     go("transformation"),
   );
-  btn(programLinks, t("Edit weekly schedule", "แก้ตารางรายสัปดาห์"), () =>
-    go("settings"),
-  );
+  btn(programLinks, t("Edit weekly schedule", "แก้ตารางรายสัปดาห์"), () => {
+    go("settings");
+    document.getElementById("week-editor")?.scrollIntoView({ block: "start" });
+  });
   btn(
     programLinks,
     state.bwLifts
@@ -1949,13 +1963,162 @@ async function restoreBackup(fileObj) {
     );
   }
 }
+let moving = null;
+/** Day-by-day schedule: pick each day's session, move a session to another
+ * day (the two days swap), and swap exercises inside a session for good. */
+function weekEditor(parent) {
+  const week = [...(state.profile.week ?? schedule)];
+  const names =
+    state.lang === "th"
+      ? ["จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์", "อาทิตย์"]
+      : [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday",
+        ];
+  const b = box(parent, t("Weekly schedule", "ตารางรายสัปดาห์"));
+  b.id = "week-editor";
+  const today = (new Date(date + "T12:00:00").getDay() + 6) % 7;
+  msg(
+    b,
+    moving === null
+      ? t(
+          "Tap a session to change it. Tap Move, then the day to put it on. The two days swap.",
+          "กดชื่อตารางเพื่อเปลี่ยน · กด ย้าย แล้วแตะวันที่จะวาง สองวันจะสลับกัน",
+        )
+      : t(
+          "Moving " +
+            t(...days[week[moving]]) +
+            " from " +
+            names[moving] +
+            ". Tap the day to put it on.",
+          "กำลังย้าย " +
+            t(...days[week[moving]]) +
+            " จากวัน" +
+            names[moving] +
+            " แตะวันที่จะวาง",
+        ),
+  );
+  const program = programDays(activeProject(state).ref);
+  const saveWeek = (w) =>
+    save((s) => {
+      s.profile.week = w;
+    });
+  for (const [i, mode] of week.entries()) {
+    const card = el(
+      "div",
+      b,
+      undefined,
+      "week-day" +
+        (i === today ? " today" : "") +
+        (moving === i ? " moving" : "") +
+        (moving !== null && moving !== i ? " target" : "") +
+        (mode === "rest" || mode === "recovery" ? " off" : ""),
+    );
+    const head = el("div", card, undefined, "week-head");
+    el("strong", head, names[i] + (i === today ? t(" · today", " · วันนี้") : ""));
+    if (moving !== null) {
+      el("span", head, t(...days[mode]), "week-now");
+      if (moving === i)
+        btn(head, t("Cancel", "ยกเลิก"), () => {
+          moving = null;
+          render();
+        });
+      else
+        btn(
+          head,
+          t("Put here", "วางที่นี่"),
+          () => {
+            const w = [...week];
+            [w[moving], w[i]] = [w[i], w[moving]];
+            moving = null;
+            return saveWeek(w);
+          },
+          true,
+        );
+      continue;
+    }
+    const pick = select(
+      head,
+      "day" + i,
+      "",
+      Object.entries(days).map(([k, pair]) => [k, t(...pair)]),
+      mode,
+    );
+    pick.setAttribute("aria-label", names[i]);
+    pick.onchange = () => {
+      const w = [...week];
+      w[i] = pick.value;
+      saveWeek(w).catch((e) => {
+        notice.textContent = saveError(e);
+      });
+    };
+    btn(head, t("Move", "ย้าย"), () => {
+      moving = i;
+      render();
+      document
+        .getElementById("week-editor")
+        ?.scrollIntoView({ block: "start" });
+    }).setAttribute("aria-label", t("Move ", "ย้าย ") + names[i]);
+    if (!program[mode]) continue;
+    const d = el("details", card);
+    el("summary", d, t("Exercises", "ท่าฝึก") + " · " + program[mode].length);
+    const mine = state.programSwaps?.[mode] || {};
+    for (const id of program[mode]) {
+      const base = exercises.find((x) => x.id === id);
+      if (!base) continue;
+      const options = [
+        base,
+        ...base.substitutions.map((x) => exercises.find((e) => e.id === x)),
+      ].filter(
+        (x) =>
+          x &&
+          x.unit === "reps" &&
+          (x.id === id || !program[mode].includes(x.id)),
+      );
+      const sw = select(
+        d,
+        "swap-" + i + "-" + id,
+        "",
+        options.map((x) => [
+          x.id,
+          langName(x) + (x.id === id ? "" : t(" (swap)", " (สลับ)")),
+        ]),
+        mine[id] || id,
+      );
+      sw.setAttribute("aria-label", langName(base));
+      sw.onchange = () =>
+        save((s) => {
+          s.programSwaps ??= {};
+          s.programSwaps[mode] ??= {};
+          if (sw.value === id) delete s.programSwaps[mode][id];
+          else s.programSwaps[mode][id] = sw.value;
+        }).catch((e) => {
+          notice.textContent = saveError(e);
+        });
+    }
+    msg(
+      d,
+      t(
+        "Swaps apply to every " + t(...days[mode]) + " day.",
+        "ท่าที่สลับใช้กับทุกวันที่เป็น" + t(...days[mode]),
+      ),
+    );
+  }
+}
 function settings() {
   const p = state.profile || defaults;
   const f = form(main, t("Player profile", "โปรไฟล์ผู้เล่น"), (d) =>
     save((s) => {
-      const week = Array.from({ length: 7 }, (_, i) => d["day" + i]);
-      for (let i = 0; i < 7; i++) delete d["day" + i];
-      s.profile = { ...d, days: Number(d.days), week };
+      s.profile = {
+        ...d,
+        days: Number(d.days),
+        week: s.profile?.week ?? [...schedule],
+      };
     }),
   );
   const nameInput = input(
@@ -2090,27 +2253,7 @@ function settings() {
       );
     },
   );
-  const weekdays =
-    state.lang === "th"
-      ? ["จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์", "อาทิตย์"]
-      : [
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-          "Friday",
-          "Saturday",
-          "Sunday",
-        ];
-  for (const [i, x] of weekdays.entries()) {
-    select(
-      f,
-      "day" + i,
-      x,
-      Object.entries(days).map(([k, pair]) => [k, t(...pair)]),
-      (p.week || schedule)[i],
-    );
-  }
+  if (state.profile) weekEditor(main);
   const effect = box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ"));
   const toggle = input(
     effect,

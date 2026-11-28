@@ -3084,3 +3084,76 @@ body.focused .program-links {
   left: 6px;
   bottom: 6px;
 }
+
+/* Weekly schedule editor: one card per day */
+.week-day {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  background: var(--surf);
+}
+.week-day.today {
+  border-color: var(--blue);
+}
+.week-day.off {
+  background: transparent;
+}
+.week-day.moving {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px var(--cyan) inset;
+}
+.week-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.week-head > strong {
+  font-size: 15px;
+}
+.week-head label {
+  margin: 0;
+}
+.week-head select {
+  min-width: 128px;
+}
+.week-head button {
+  min-height: 40px;
+  padding: 0 12px;
+}
+.week-day.target .week-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.week-day details {
+  margin-top: 8px;
+}
+.week-day details summary {
+  color: var(--dim);
+  font-size: 14px;
+  cursor: pointer;
+}
+.week-day details label {
+  margin-top: 6px;
+}
+.week-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.week-head > strong {
+  grid-column: 1 / -1;
+}
+.week-head label {
+  min-width: 0;
+}
+.week-head select {
+  width: 100%;
+  min-width: 0;
+}
+.week-day.target .week-head,
+.week-day.moving .week-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.week-now {
+  color: var(--dim);
+  font-size: 14px;
+}
