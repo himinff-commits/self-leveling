@@ -327,14 +327,6 @@ export function renderOnboarding({
         required: true,
       },
     );
-    const money = el("div", body, undefined, "ob-grid");
-    const currency = field(money, t("Currency", "สกุลเงิน"), draft.currency, {
-      select: [
-        ["TRY", "TRY ₺"],
-        ["THB", "THB ฿"],
-        ["USD", "USD $"],
-      ],
-    });
     el(
       "p",
       body,
@@ -348,7 +340,6 @@ export function renderOnboarding({
       Object.assign(draft, {
         target: num(target),
         minutes: num(minutes),
-        currency: currency.value,
       });
       go(3);
     });

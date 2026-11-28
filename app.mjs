@@ -59,7 +59,6 @@ let state = fresh(),
   defaults = {},
   timerDuration = 120;
 const t = (en, th) => (state.lang === "th" ? th : en);
-const money = () => state.profile?.currency || "TRY";
 const titles = {
   home: ["Command center", "ศูนย์บัญชาการ"],
   status: ["Player status", "สถานะผู้เล่น"],
@@ -1620,12 +1619,7 @@ function food() {
       Math.round(sum.kcal) +
       " kcal · " +
       sum.protein +
-      " g P · " +
-      sum.cost +
-      " / " +
-      p.budget +
-      " " +
-      money(),
+      " g P",
   );
   const g = form(main, t("Log a meal", "บันทึกมื้ออาหาร"), (d) =>
     // Price is optional; an empty field is stored as 0.
@@ -1639,25 +1633,8 @@ function food() {
     ["fat", "Fat (g)", "ไขมัน (ก.)", 500],
   ])
     n(g, k, en, th, "", 0, max);
-  n(
-    g,
-    "cost",
-    "Price (" + money() + ", optional)",
-    "ราคา (" + money() + " ไม่บังคับ)",
-    "",
-    0,
-    99999,
-    true,
-  );
   for (const m of onDate("meals"))
-    row(
-      main,
-      m.name +
-        " · " +
-        Math.round(calories(m)) +
-        " kcal" +
-        (m.cost ? " · " + m.cost + " " + money() : ""),
-    );
+    row(main, m.name + " · " + Math.round(calories(m)) + " kcal");
   const reason = calorieReview(state.measures, state.meals, p, date);
   const advice = {
     moreData: ["Need 14 daily weigh-ins.", "ต้องมีน้ำหนักรายวัน 14 วัน"],
@@ -2382,7 +2359,10 @@ function settings() {
   const p = state.profile || defaults;
   const f = form(main, t("Player profile", "โปรไฟล์ผู้เล่น"), (d) =>
     save((s) => {
+      // Prices are hidden for now; keep any stored budget and currency.
       s.profile = {
+        budget: s.profile?.budget ?? 100,
+        currency: s.profile?.currency ?? "TRY",
         ...d,
         days: Number(d.days),
         week: s.profile?.week ?? [...schedule],
@@ -2408,13 +2388,6 @@ function settings() {
     ["kcal", "Daily energy target (kcal)", "พลังงานเป้าหมาย (kcal)", 1200, 6500],
     ["fat", "Fat target (g)", "ไขมันเป้าหมาย (ก.)", 25, 180],
     ["activity", "Activity multiplier", "ตัวคูณกิจกรรม", 1, 2.5],
-    [
-      "budget",
-      "Daily budget (" + money() + ")",
-      "งบต่อวัน (" + money() + ")",
-      0,
-      99999,
-    ],
     ["minutes", "Available minutes", "เวลาที่มี (นาที)", 15, 180],
     ["increment", "Load increment (kg)", "น้ำหนักเพิ่มต่อครั้ง (กก.)", 0.1, 20],
   ])
@@ -2439,17 +2412,6 @@ function settings() {
       ["keep", t("Maintain", "รักษา")],
     ],
     p.goal || "gain",
-  );
-  select(
-    f,
-    "currency",
-    t("Currency", "สกุลเงิน"),
-    [
-      ["TRY", "TRY ₺"],
-      ["THB", "THB ฿"],
-      ["USD", "USD $"],
-    ],
-    p.currency || "TRY",
   );
   select(
     f,
