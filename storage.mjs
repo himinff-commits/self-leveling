@@ -46,16 +46,12 @@ function profile(p) {
       increment: [0.1, 20],
     }) &&
     p.fat * 9 + Math.round(p.weight * 2.05) * 4 < p.kcal &&
-    ["male", "female"].includes(p.sex) &&
-    Array.isArray(p.week) &&
-    p.week.length === 7 &&
-    p.week.every((v) => modes.includes(v)) &&
-    ["upperA", "upperB", "lowerA", "lowerB", "rest"].every((v) =>
-      p.week.includes(v),
-    ) &&
-    p.week.filter((v) => v === "recovery").length === 2
+    ["male", "female"].includes(p.sex)
   );
 }
+// Any mix of sessions is allowed: players pick their own gym days.
+const weekOk = (w) =>
+  Array.isArray(w) && w.length === 7 && w.every((v) => modes.includes(v));
 const checks = {
   recovery: (r) =>
     (r.quality == null || numberIn(r.quality, 1, 5)) &&
@@ -156,6 +152,8 @@ export function validate(s) {
     !(s.profile === null || profile(s.profile))
   )
     throw Error("Invalid profile or backup version.");
+  if (s.profile && !weekOk(s.profile.week))
+    throw Error("Invalid weekly schedule.");
   for (const [key, check] of Object.entries(checks)) {
     if (
       !Array.isArray(s[key]) ||

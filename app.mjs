@@ -236,6 +236,20 @@ const hunterRank = () =>
   state.profile
     ? hunterProfile(withBaseline(state, date), date, currentWeight())?.rank
     : null;
+function saveError(err) {
+  const m = String(err?.message || err);
+  if (/weekly schedule/i.test(m))
+    return t(
+      "Could not save: pick a session for all seven days.",
+      "บันทึกไม่ได้: เลือกตารางให้ครบทั้ง 7 วัน",
+    );
+  if (/profile/i.test(m))
+    return t(
+      "Could not save: check the profile numbers. Fat and protein must fit inside the daily kcal target.",
+      "บันทึกไม่ได้: ตรวจตัวเลขในโปรไฟล์ ไขมันกับโปรตีนต้องไม่เกินพลังงานต่อวัน",
+    );
+  return t("Could not save: ", "บันทึกไม่ได้: ") + m;
+}
 async function save(fn) {
   const previous = state.profile ? xp() : null;
   const previousRank = hunterRank();
@@ -361,7 +375,7 @@ function form(p, title, submit, buttonText) {
     try {
       await submit(data);
     } catch (err) {
-      notice.textContent = err.message;
+      notice.textContent = saveError(err);
     } finally {
       sub.disabled = false;
     }
