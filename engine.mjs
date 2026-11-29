@@ -393,8 +393,35 @@ export function estimateMax(load, reps) {
     ? load * (reps === 1 ? 1 : 1 + reps / 30)
     : null;
 }
+/** Macro styles (protein in g per kg body weight, fat as % of calories; carbs fill the rest).
+ * Protein 1.6–2.2 g/kg covers the range linked to maximal gains (Morton 2018; Iraki 2019);
+ * 2.4 g/kg suits fat loss (Aragon 2017 ISSN). Fat stays ≥ 20 % of calories (Whittaker 2021).
+ * High carb leaves the most energy for long, high-volume sessions (King 2022). */
+export const MACRO_PRESETS = {
+  balanced: { protein: 2.0, fatPct: 25 },
+  highCarb: { protein: 1.6, fatPct: 20 },
+  highProtein: { protein: 2.4, fatPct: 25 },
+};
+/** Grams of protein, fat and carbs for a calorie target, with advisory warnings
+ * (the player decides; nothing is blocked). Fat is kept within 25–180 g. */
+export function macroSplit(kcal, weight, proteinPerKg, fatPct, goal) {
+  const protein = Math.round(weight * proteinPerKg);
+  const fat = Math.min(
+    180,
+    Math.max(25, Math.round((kcal * fatPct) / 100 / 9)),
+  );
+  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  const warnings = [];
+  if (protein * 4 + fat * 9 >= kcal) warnings.push("kcal-short");
+  if (proteinPerKg < 1.6) warnings.push("protein-low");
+  if (goal === "cut" && proteinPerKg < 2.2) warnings.push("cut-protein");
+  if (fat * 9 < kcal * 0.2 - 9) warnings.push("fat-low");
+  if (carbs / weight < 3) warnings.push("carbs-low");
+  return { protein, fat, carbs, warnings };
+}
 export function nutrition(p, weight = p.weight) {
-  const protein = Math.round(weight * 2.05),
+  // Profiles saved before macro styles existed keep the original 2.05 g/kg.
+  const protein = Math.round(weight * (p.proteinPerKg ?? 2.05)),
     fat = p.fat;
   const rest =
     10 * weight + 6.25 * p.height - 5 * p.age + (p.sex === "male" ? 5 : -161);
@@ -422,7 +449,7 @@ export function activityFactor(life = "sit", days = 4) {
 }
 /** Starting targets for a new player (all editable).
  * Resting energy: Mifflin–St Jeor × activityFactor; goal: −400 kcal to lose fat, or the
- * training-age surplus to gain; protein 2.05 g/kg (as nutrition()); fat ≈ 0.9 g/kg (25–180 g).
+ * training-age surplus to gain; protein and fat from the balanced macro preset.
  * Rounded to 50 kcal. */
 export function suggestTargets({
   age,
@@ -443,14 +470,16 @@ export function suggestTargets({
       : goal === "gain"
         ? (LEVEL[level] ?? LEVEL.beginner).surplus
         : 0;
-  const fat = Math.min(180, Math.max(25, Math.round(weight * 0.9)));
-  const protein = Math.round(weight * 2.05);
-  const floor = fat * 9 + protein * 4 + 200;
+  const { protein: perKg, fatPct } = MACRO_PRESETS.balanced;
+  const protein = Math.round(weight * perKg);
+  // Protein, fat and at least 200 kcal of carbs must fit inside the target.
+  const floor = Math.ceil((protein * 4 + 200) / (1 - fatPct / 100) / 50) * 50;
   const burn = Math.round((rest * activity) / 10) * 10;
   const kcal = Math.min(
     6500,
     Math.max(1200, floor, Math.round((rest * activity + shift) / 50) * 50),
   );
+  const fat = macroSplit(kcal, weight, perKg, fatPct).fat;
   return {
     activity,
     burn,

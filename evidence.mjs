@@ -187,6 +187,102 @@ export const references = [
     rules: ["nutrition.trend"],
   },
   {
+    id: "iraki-2019",
+    doi: "10.3390/sports7070154",
+    url: "https://doi.org/10.3390/sports7070154",
+    title:
+      "Nutrition Recommendations for Bodybuilders in the Off-Season: A Narrative Review",
+    year: 2019,
+    authors: "Iraki J, Fitschen P, Espinar S, Helms E",
+    studyDesign: "Narrative review",
+    population: "Natural bodybuilders in a muscle-gain (off-season) phase.",
+    finding:
+      "Recommends protein 1.6–2.2 g/kg/day, fat 0.5–1.5 g/kg/day and the remaining energy from carbohydrate, at least 3–5 g/kg/day, to support training.",
+    limitation:
+      "A narrative review of mostly indirect evidence; ranges are starting points, not individual requirements.",
+    confidence: "Moderate",
+    applicability:
+      "Macro presets keep protein in 1.6–2.4 g/kg and warn when carbs fall below 3 g/kg.",
+    rules: ["nutrition.protein", "nutrition.macros"],
+  },
+  {
+    id: "aragon-2017",
+    doi: "10.1186/s12970-017-0174-y",
+    url: "https://doi.org/10.1186/s12970-017-0174-y",
+    title:
+      "International society of sports nutrition position stand: diets and body composition",
+    year: 2017,
+    authors: "Aragon AA, Schoenfeld BJ, Wildman R et al.",
+    studyDesign: "Position stand",
+    population: "Adults changing body composition with diet and training.",
+    finding:
+      "Low-fat through low-carbohydrate diets can be similarly effective for body composition. Higher protein (2.3–3.1 g/kg fat-free mass) may help lean, trained people keep muscle in a deficit.",
+    limitation:
+      "Most diet comparisons are short, and adherence differs between people.",
+    confidence: "Moderate",
+    applicability:
+      "Offer several macro styles instead of one fixed split; suggest high protein when cutting.",
+    rules: ["nutrition.macros", "nutrition.protein"],
+  },
+  {
+    id: "king-2022",
+    doi: "10.1007/s40279-022-01716-w",
+    url: "https://doi.org/10.1007/s40279-022-01716-w",
+    title:
+      "The Ergogenic Effects of Acute Carbohydrate Feeding on Resistance Exercise Performance: A Systematic Review and Meta-analysis",
+    year: 2022,
+    authors: "King A, Helms E, Zinn C, Jukic I",
+    studyDesign: "Systematic review and meta-analysis",
+    population:
+      "Healthy adults performing resistance exercise after carbohydrate or placebo.",
+    finding:
+      "Carbohydrate before and during training increased the volume completed in sessions longer than about 45 minutes with at least 8–10 sets; maximal strength and peak power did not improve.",
+    limitation:
+      "Acute studies measure performance in one session, not long-term muscle growth.",
+    confidence: "Moderate",
+    applicability:
+      "Describe the high-carb style as suited to long, high-volume sessions.",
+    rules: ["nutrition.macros"],
+  },
+  {
+    id: "henselmans-2022",
+    doi: "10.3390/nu14040856",
+    url: "https://doi.org/10.3390/nu14040856",
+    title:
+      "The Effect of Carbohydrate Intake on Strength and Resistance Training Performance: A Systematic Review",
+    year: 2022,
+    authors: "Henselmans M, Bjørnsen T, Hedderman R, Vårvik FT",
+    studyDesign: "Systematic review",
+    population:
+      "49 studies manipulating carbohydrate intake in strength trainees.",
+    finding:
+      "In a fed state with up to about 10 sets per muscle group, carbohydrate intake was unlikely to improve strength training performance; benefits appeared more with higher volume or after glycogen depletion.",
+    limitation:
+      "Heterogeneous designs; few long-term studies of muscle growth.",
+    confidence: "Limited",
+    applicability:
+      "High carb is offered as a choice, not as a requirement for muscle gain.",
+    rules: ["nutrition.macros"],
+  },
+  {
+    id: "whittaker-2021",
+    doi: "10.1016/j.jsbmb.2021.105878",
+    url: "https://doi.org/10.1016/j.jsbmb.2021.105878",
+    title:
+      "Low-fat diets and testosterone in men: Systematic review and meta-analysis of intervention studies",
+    year: 2021,
+    authors: "Whittaker J, Wu K",
+    studyDesign: "Systematic review and meta-analysis",
+    population: "206 healthy men in six intervention studies.",
+    finding:
+      "Moving from about 40 % to 20 % of energy from fat lowered testosterone by roughly 10–15 %, still within the normal range.",
+    limitation:
+      "Small, mostly older crossover studies; effects on muscle growth were not measured.",
+    confidence: "Limited",
+    applicability: "Warn when fat falls below 20 % of calories.",
+    rules: ["nutrition.macros"],
+  },
+  {
     id: "jager-2017",
     doi: "10.1186/s12970-017-0177-8",
     url: "https://doi.org/10.1186/s12970-017-0177-8",

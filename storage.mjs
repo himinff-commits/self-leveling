@@ -31,6 +31,9 @@ function profile(p) {
     (p.life === undefined || ["sit", "feet", "physical"].includes(p.life)) &&
     (p.level === undefined ||
       ["beginner", "intermediate", "advanced"].includes(p.level)) &&
+    (p.macro === undefined ||
+      ["balanced", "highCarb", "highProtein", "custom"].includes(p.macro)) &&
+    (p.proteinPerKg === undefined || numberIn(p.proteinPerKg, 1.2, 3)) &&
     (p.days === undefined ||
       (Number.isInteger(p.days) && p.days >= 0 && p.days <= 7)) &&
     num(p, {
@@ -45,7 +48,7 @@ function profile(p) {
       minutes: [15, 180],
       increment: [0.1, 20],
     }) &&
-    p.fat * 9 + Math.round(p.weight * 2.05) * 4 < p.kcal &&
+    p.fat * 9 + Math.round(p.weight * (p.proteinPerKg ?? 2.05)) * 4 < p.kcal &&
     ["male", "female"].includes(p.sex)
   );
 }

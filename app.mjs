@@ -13,6 +13,7 @@ import {
 } from "./interface.mjs";
 import { renderTransformation, activeProject } from "./transformation.mjs";
 import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
+import { macroPicker, macroLabel } from "./macros.mjs";
 import {
   schedule,
   trainingDays,
@@ -1591,6 +1592,16 @@ function food() {
       targets.fat +
       " g",
   );
+  msg(
+    b,
+    t("Macro style: ", "สไตล์สารอาหาร: ") +
+      macroLabel(t, p.macro) +
+      " · " +
+      t("protein ", "โปรตีน ") +
+      (p.proteinPerKg ?? 2.05) +
+      " g/kg · " +
+      t("change it in Settings.", "เปลี่ยนได้ที่หน้าตั้งค่า"),
+  );
   const pace = paceFromIntake(p.kcal, targets.tdee, currentWeight(), p.target);
   if (pace.weeks)
     msg(
@@ -2402,12 +2413,28 @@ function settings() {
     ["weight", "Starting weight (kg)", "น้ำหนักเริ่มต้น (กก.)", 30, 350],
     ["target", "Goal weight (kg)", "น้ำหนักเป้าหมาย (กก.)", 30, 350],
     ["kcal", "Daily energy target (kcal)", "พลังงานเป้าหมาย (kcal)", 1200, 6500],
-    ["fat", "Fat target (g)", "ไขมันเป้าหมาย (ก.)", 25, 180],
     ["activity", "Activity multiplier", "ตัวคูณกิจกรรม", 1, 2.5],
     ["minutes", "Available minutes", "เวลาที่มี (นาที)", 15, 180],
     ["increment", "Load increment (kg)", "น้ำหนักเพิ่มต่อครั้ง (กก.)", 0.1, 20],
   ])
     n(f, k, en, th, p[k], min, max);
+  /** Settings fields live in the form that wraps this grid. */
+  const field = (k) =>
+    /** @type {HTMLInputElement | null} */ (
+      f.closest("form")?.querySelector("[name=" + k + "]")
+    );
+  const macros = macroPicker(f, {
+    t,
+    formNames: true,
+    weight: () =>
+      state.profile ? currentWeight() : field("weight")?.valueAsNumber || 0,
+    kcal: () => field("kcal")?.valueAsNumber || 0,
+    goal: p.goal,
+    value: p.kcal
+      ? { macro: p.macro, proteinPerKg: p.proteinPerKg, fat: p.fat }
+      : undefined,
+  });
+  field("kcal")?.addEventListener("input", () => macros.refresh());
   select(
     f,
     "sex",
@@ -2471,7 +2498,7 @@ function settings() {
     f,
     t("Recalculate calories from these answers", "คำนวณแคลใหม่จากคำตอบนี้"),
     () => {
-      const v = (k) => f.elements.namedItem(k)?.value;
+      const v = (k) => field(k)?.value;
       const r = suggestTargets({
         age: Number(v("age")),
         height: Number(v("height")),
@@ -2484,27 +2511,23 @@ function settings() {
       });
       for (const [k, x] of [
         ["kcal", r.kcal],
-        ["fat", r.fat],
         ["activity", r.activity],
       ]) {
-        const i = f.elements.namedItem(k);
+        const i = field(k);
         if (i) i.value = String(x);
       }
+      macros.refresh();
       notice.textContent = t(
         "Suggested " +
           r.kcal +
-          " kcal · fat " +
-          r.fat +
-          " g · activity " +
+          " kcal · activity " +
           r.activity +
-          ". Press Save to keep.",
+          ". Macros follow your chosen style. Press Save to keep.",
         "แนะนำ " +
           r.kcal +
-          " kcal · ไขมัน " +
-          r.fat +
-          " ก. · ตัวคูณ " +
+          " kcal · ตัวคูณ " +
           r.activity +
-          " กด Save เพื่อบันทึก",
+          " สารอาหารคิดตามสไตล์ที่เลือก กด Save เพื่อบันทึก",
       );
     },
   );

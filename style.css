@@ -3457,3 +3457,118 @@ body.focused .program-links {
   color: #5f7896;
   font-size: 12px;
 }
+
+/* Macro style picker (registration ANALYSIS + Settings) */
+.fields .macro-pick {
+  grid-column: 1 / -1;
+}
+.macro-pick {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surf);
+}
+.macro-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.macro-chip {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+.macro-chip.on {
+  color: var(--ink);
+  border-color: var(--blue);
+  background: #438cff26;
+  box-shadow: 0 0 8px #438cff55;
+}
+.macro-desc,
+.macro-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+.macro-bar {
+  display: flex;
+  height: 10px;
+  margin: 10px 0 8px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--up);
+}
+.macro-bar span {
+  transition: width 0.2s;
+}
+.macro-bar .p {
+  background: #9b8cff;
+}
+.macro-bar .c {
+  background: #f0b43c;
+}
+.macro-bar .f {
+  background: #3cc8a0;
+}
+.macro-cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.macro-cells div {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--up);
+  border-top: 2px solid transparent;
+}
+.macro-cells .p {
+  border-top-color: #9b8cff;
+}
+.macro-cells .c {
+  border-top-color: #f0b43c;
+}
+.macro-cells .f {
+  border-top-color: #3cc8a0;
+}
+.macro-cells small,
+.macro-cells span {
+  display: block;
+  font-size: 12px;
+  color: var(--dim);
+}
+.macro-cells b {
+  display: block;
+  font-size: 17px;
+  color: var(--ink);
+}
+.macro-slider {
+  display: grid;
+  grid-template-columns: minmax(92px, auto) 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.macro-slider input {
+  width: 100%;
+  accent-color: var(--blue);
+}
+.macro-slider output {
+  text-align: right;
+  color: var(--ink);
+}
+.macro-warn {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #ffc864;
+}
+.macro-warn:empty {
+  display: none;
+}

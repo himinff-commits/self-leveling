@@ -11,6 +11,7 @@ import {
   withBaseline,
 } from "./engine.mjs";
 import { refs, activeProject, rememberProject } from "./transformation.mjs";
+import { macroPicker } from "./macros.mjs";
 import { hunterProfile, BUILDS } from "./rank.mjs";
 import { crest, buildId } from "./interface.mjs";
 
@@ -525,10 +526,19 @@ export function renderOnboarding({
         required: true,
       },
     );
-    const fat = field(g, t("Fat (g)", "ไขมัน (ก.)"), draft.fat, {
-      min: 25,
-      max: 180,
-      required: true,
+    const macros = macroPicker(body, {
+      t,
+      weight: draft.weight,
+      goal: draft.goal,
+      kcal: () => num(kcal) || 0,
+      value:
+        draft.macro === undefined
+          ? undefined
+          : {
+              macro: draft.macro,
+              proteinPerKg: draft.proteinPerKg,
+              fat: draft.fat,
+            },
     });
     const table = el("div", body, undefined, "ob-calc");
     const line = (label, value) => {
@@ -536,8 +546,6 @@ export function renderOnboarding({
       el("span", r, label);
       return el("b", r, value);
     };
-    line(t("Protein", "โปรตีน"), s.protein + " g");
-    const carbs = line(t("Carbs", "คาร์บ"), "");
     line(t("Activity multiplier", "ตัวคูณกิจกรรม"), String(s.activity));
     const update = () => {
       const k = num(kcal) || 0;
@@ -612,12 +620,9 @@ export function renderOnboarding({
           " kcal หรือ 4 มื้อ มื้อละประมาณ " +
           Math.round(k / 4 / 10) * 10,
       );
-      const c = Math.round(
-        ((num(kcal) || 0) - s.protein * 4 - (num(fat) || 0) * 9) / 4,
-      );
-      carbs.textContent = c > 0 ? c + " g" : "—";
+      macros.refresh();
     };
-    kcal.oninput = fat.oninput = update;
+    kcal.oninput = update;
     update();
     const surplus = (LEVEL[draft.level] ?? LEVEL.beginner).surplus;
     const shiftText =
@@ -656,13 +661,18 @@ export function renderOnboarding({
     const error = el("p", body, "", "danger ob-small");
     nav(
       () => {
-        draft.kcal = num(kcal);
-        draft.fat = num(fat);
+        const m = macros.get();
+        Object.assign(draft, {
+          kcal: num(kcal),
+          fat: m.fat,
+          macro: m.macro,
+          proteinPerKg: m.proteinPerKg,
+        });
         go(5);
       },
       t("Confirm", "ยืนยัน"),
       () => {
-        const ok = num(fat) * 9 + s.protein * 4 < num(kcal);
+        const ok = !macros.get().split.warnings.includes("kcal-short");
         error.textContent = ok
           ? ""
           : t(
@@ -761,6 +771,8 @@ export function renderOnboarding({
         life: draft.life,
         days: draft.days,
         level: draft.level,
+        macro: draft.macro ?? "balanced",
+        proteinPerKg: draft.proteinPerKg ?? 2,
         currency: draft.currency,
         age: draft.age,
         height: draft.height,
