@@ -616,12 +616,12 @@ export function renderOnboarding({
           s.activity +
           " for your activity" +
           shiftText +
-          " It is an estimate: if your 7-day average weight does not move as planned after 2–3 weeks, adjust by 100–200 kcal.",
+          " This formula is usually within about ±10–15% of your real burn, so treat it as a starting point: if your 7-day average weight does not move as planned after 2–3 weeks, adjust by 100–200 kcal.",
         "พลังงานขณะพัก (สูตร Mifflin–St Jeor) × " +
           s.activity +
           " ตามกิจกรรมของคุณ" +
           shiftText +
-          " ตัวเลขนี้เป็นค่าประมาณ ถ้าผ่านไป 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่เป็นตามแผน ให้ปรับขึ้นหรือลง 100–200 kcal",
+          " สูตรนี้มักคลาดจากที่ร่างกายใช้จริงราว ±10–15% ให้ใช้เป็นจุดเริ่มต้น ถ้าผ่านไป 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่เป็นตามแผน ให้ปรับขึ้นหรือลง 100–200 kcal",
       ),
       "muted ob-small",
     );

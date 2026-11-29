@@ -260,6 +260,25 @@ export const references = [
     rules: ["nutrition.resting-energy"],
   },
   {
+    id: "frankenfield-2005",
+    doi: "10.1016/j.jada.2005.02.005",
+    url: "https://doi.org/10.1016/j.jada.2005.02.005",
+    title:
+      "Comparison of predictive equations for resting metabolic rate in healthy nonobese and obese adults: a systematic review",
+    year: 2005,
+    authors: "Frankenfield D, Roth-Yousey L, Compher C",
+    studyDesign: "Systematic review",
+    population: "Healthy nonobese and obese adults in validation studies.",
+    finding:
+      "Mifflin–St Jeor was more likely than the other equations tested to estimate resting metabolic rate within 10% of measured values.",
+    limitation:
+      "Noteworthy individual errors remain, and some groups were under-represented. Activity multipliers add further uncertainty.",
+    confidence: "Moderate",
+    applicability:
+      "Present the calorie target as a starting estimate and adjust it from the weight trend.",
+    rules: ["nutrition.resting-energy"],
+  },
+  {
     id: "ogasawara-2013",
     doi: "10.1007/s00421-012-2511-9",
     url: "https://doi.org/10.1007/s00421-012-2511-9",
