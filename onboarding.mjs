@@ -1,7 +1,7 @@
 /** First-run flow: SYSTEM → REGISTER → OBJECTIVE → ANALYSIS → PHYSIQUE → ASSESSMENT → rank reveal.
  * Everything stays on this device; the result is an ordinary profile the player can edit in Settings. */
 import {
-  schedule,
+  weekFor,
   suggestTargets,
   goalPlan,
   LEVEL,
@@ -332,8 +332,8 @@ export function renderOnboarding({
       "p",
       body,
       t(
-        "Next you choose how many days a week you can train. You can move training days later in Settings.",
-        "หน้าถัดไปจะถามว่าเข้ายิมได้กี่วันต่อสัปดาห์ ย้ายวันฝึกทีหลังได้ที่หน้าตั้งค่า",
+        "Next you choose how many days a week you can train. Your weekly plan follows that number, and you can move training days later in Settings.",
+        "หน้าถัดไปจะถามว่าเข้ายิมได้กี่วันต่อสัปดาห์ ตารางจะจัดตามจำนวนวันนั้น และย้ายวันฝึกทีหลังได้ที่หน้าตั้งค่า",
       ),
       "muted ob-small",
     );
@@ -396,15 +396,43 @@ export function renderOnboarding({
         ]),
       },
     );
+    const planNote = [
+      t(
+        "No gym days: each day is a light recovery mission.",
+        "ไม่เข้ายิม: ทุกวันเป็นภารกิจฟื้นตัวเบา ๆ",
+      ),
+      t(
+        "1 day: one full-body session that trains every muscle.",
+        "1 วัน: ฝึกทั้งตัว 1 ครั้ง ได้ทุกกล้ามเนื้อ",
+      ),
+      t(
+        "2 days: full body A and B, with rest days between.",
+        "2 วัน: ฝึกทั้งตัว A และ B มีวันพักคั่น",
+      ),
+      t(
+        "3 days: full body A, B and C, never two days in a row.",
+        "3 วัน: ฝึกทั้งตัว A, B, C ไม่ฝึกติดกัน 2 วัน",
+      ),
+      t(
+        "4 days: Upper A, Lower A, Upper B, Lower B.",
+        "4 วัน: บน A, ล่าง A, บน B, ล่าง B",
+      ),
+      t(
+        "5 days: upper/lower plus one day for your project's focus muscles.",
+        "5 วัน: บน/ล่าง และอีก 1 วันเน้นกล้ามเป้าหมายของโปรเจกต์",
+      ),
+      t(
+        "6 days: upper/lower plus two focus days.",
+        "6 วัน: บน/ล่าง และวันเน้นเป้าหมายอีก 2 วัน",
+      ),
+      t(
+        "7 days: the 6-day plan. Keep at least one full rest day to recover.",
+        "7 วัน: ใช้แผน 6 วัน ควรมีวันพักเต็มอย่างน้อย 1 วันเพื่อฟื้นตัว",
+      ),
+    ];
     const dayNote = el("p", body, "", "muted ob-small");
     const updateDays = () => {
-      dayNote.textContent =
-        Number(days.value) === 4
-          ? ""
-          : t(
-              "Your plan has four sessions a week (Upper A, Lower A, Upper B, Lower B). With fewer days, run them in order and skip nothing; calories use your real number of gym days.",
-              "ตารางของแอปมี 4 ครั้งต่อสัปดาห์ (บน A, ล่าง A, บน B, ล่าง B) ถ้าไปได้น้อยกว่านี้ ให้ทำตามลำดับต่อกันไปโดยไม่ข้าม ส่วนแคลจะคิดตามจำนวนวันที่คุณไปจริง",
-            );
+      dayNote.textContent = planNote[Math.min(7, Number(days.value))] ?? "";
     };
     days.onchange = () => {
       draft.kcal = draft.fat = null;
@@ -745,7 +773,7 @@ export function renderOnboarding({
         minutes: draft.minutes,
         increment: 2.5,
         sex: draft.sex,
-        week: [...schedule],
+        week: weekFor(draft.days),
       };
       if (!s.measures.some((m) => m.date === date))
         s.measures.push({

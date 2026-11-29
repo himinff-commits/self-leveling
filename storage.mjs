@@ -1,6 +1,6 @@
 import { validProject } from "./transformation.mjs";
-import { numberIn, isoDay } from "./engine.mjs";
-const modes = ["upperA", "lowerA", "upperB", "lowerB", "rest", "recovery"];
+import { numberIn, isoDay, trainingDays } from "./engine.mjs";
+const modes = [...trainingDays, "rest", "recovery"];
 export const fresh = () => ({
   version: 1,
   lang: "en",
@@ -217,7 +217,7 @@ export function validate(s) {
       Array.isArray(s.programSwaps) ||
       !Object.entries(s.programSwaps).every(
         ([day, m]) =>
-          ["upperA", "upperB", "lowerA", "lowerB"].includes(day) &&
+          trainingDays.includes(day) &&
           m &&
           typeof m === "object" &&
           Object.entries(m).every(

@@ -15,6 +15,8 @@ import { renderTransformation, activeProject } from "./transformation.mjs";
 import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
 import {
   schedule,
+  trainingDays,
+  weekFor,
   readiness,
   session,
   progression,
@@ -110,6 +112,10 @@ const days = {
   upperB: ["Upper B", "ช่วงบน B"],
   lowerA: ["Lower A", "ช่วงล่าง A"],
   lowerB: ["Lower B", "ช่วงล่าง B"],
+  fullA: ["Full body A", "ทั้งตัว A"],
+  fullB: ["Full body B", "ทั้งตัว B"],
+  fullC: ["Full body C", "ทั้งตัว C"],
+  focus: ["Focus day", "วันเน้นเป้าหมาย"],
   recovery: ["Active recovery", "ฟื้นตัวเบา ๆ"],
   rest: ["Rest", "พัก"],
 };
@@ -1102,9 +1108,7 @@ function training() {
   b.classList.add("mission-banner");
   el("small", b, t(...phaseNames[state.phase?.level ?? 0]), "kicker");
   el("p", b, t(...reasons[r.mode]), r.mode === "stop" ? "danger" : "");
-  const questKind = ["upperA", "upperB", "lowerA", "lowerB"].includes(plan.day)
-    ? "training"
-    : "recovery";
+  const questKind = trainingDays.includes(plan.day) ? "training" : "recovery";
   const doneToday = onDate("quests")[0];
   const run = questStreak();
   const reward = el("div", b, undefined, "quest-reward");
@@ -1495,7 +1499,9 @@ function sideQuests(r, plan) {
       "ทำแล้วได้ XP เพิ่ม ไม่ทำก็ไม่เสียอะไร",
     ),
   );
-  const legDay = plan.day === "lowerA" || plan.day === "lowerB";
+  const legDay = ["lowerA", "lowerB", "fullA", "fullB", "fullC"].includes(
+    plan.day,
+  );
   const list = el("div", box2, undefined, "side-quests");
   const cutting = state.profile?.goal === "cut";
   const quests = Object.entries(SIDE_QUESTS).sort(
@@ -2117,6 +2123,10 @@ function weekPreview(parent) {
     upperB: ["Up B", "บน B"],
     lowerA: ["Low A", "ล่าง A"],
     lowerB: ["Low B", "ล่าง B"],
+    fullA: ["Full A", "ทั้งตัว A"],
+    fullB: ["Full B", "ทั้งตัว B"],
+    fullC: ["Full C", "ทั้งตัว C"],
+    focus: ["Focus", "เน้น"],
     recovery: ["Recov", "ฟื้น"],
     rest: ["Rest", "พัก"],
   };
@@ -2366,7 +2376,12 @@ function settings() {
         currency: s.profile?.currency ?? "TRY",
         ...d,
         days: Number(d.days),
-        week: s.profile?.week ?? [...schedule],
+        // A new number of gym days starts from that day count's template;
+        // otherwise the player's own arrangement is kept.
+        week:
+          s.profile?.week && Number(d.days) === (s.profile.days ?? 4)
+            ? s.profile.week
+            : weekFor(Number(d.days)),
       };
     }),
   );
@@ -2431,6 +2446,15 @@ function settings() {
     t("Gym days per week", "เข้ายิมกี่วันต่อสัปดาห์"),
     [0, 1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), String(d)]),
     String(p.days ?? 4),
+  );
+  el(
+    "p",
+    f,
+    t(
+      "Changing the number of gym days resets the weekly schedule to the plan for that number. Exercise swaps are kept.",
+      "ถ้าเปลี่ยนจำนวนวันเข้ายิม ตารางรายสัปดาห์จะเปลี่ยนเป็นแผนของจำนวนวันนั้น ส่วนท่าที่สลับไว้ยังอยู่",
+    ),
+    "muted",
   );
   select(
     f,

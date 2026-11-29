@@ -31,13 +31,80 @@ const days = {
     "leg-extension",
     "hanging-leg-raise",
   ],
+  // Full-body days for 1–3 gym days a week: each muscle is trained on every visit.
+  fullA: [
+    "squat",
+    "bench-press",
+    "lat-pulldown",
+    "leg-curl",
+    "cable-lateral-raise",
+    "cable-crunch",
+  ],
+  fullB: [
+    "romanian-deadlift",
+    "incline-dumbbell-press",
+    "chest-supported-row",
+    "leg-extension",
+    "dumbbell-lateral-raise",
+    "cable-curl",
+  ],
+  fullC: [
+    "leg-press",
+    "neutral-grip-pulldown",
+    "machine-chest-press",
+    "cable-row",
+    "reverse-pec-deck",
+    "triceps-pushdown",
+  ],
+  // Extra day for 5–6 gym days a week; each project replaces it with its focus muscles.
+  focus: [
+    "cable-lateral-raise",
+    "cable-curl",
+    "triceps-pushdown",
+    "rear-delt-cable-fly",
+    "incline-dumbbell-curl",
+    "overhead-triceps-extension",
+  ],
 };
+/** Session types that are lifting days (everything except recovery and rest). */
+export const trainingDays = Object.keys(days);
+/** Starting week for a number of gym days (Monday first; Sunday stays a rest day).
+ * 1–3 days: full body, never two days in a row. 4: the upper/lower split.
+ * 5–6: the split plus focus days. 7 is capped at 6 so one rest day remains. */
+export function weekFor(n = 4) {
+  const R = "recovery";
+  switch (Number.isInteger(n) ? Math.max(0, Math.min(7, n)) : 4) {
+    case 0:
+      return [R, R, R, R, R, R, "rest"];
+    case 1:
+      return ["fullA", R, R, R, R, R, "rest"];
+    case 2:
+      return ["fullA", R, R, "fullB", R, R, "rest"];
+    case 3:
+      return ["fullA", R, "fullB", R, "fullC", R, "rest"];
+    case 5:
+      return ["upperA", "lowerA", R, "upperB", "lowerB", "focus", "rest"];
+    case 6:
+    case 7:
+      return ["upperA", "lowerA", "focus", "upperB", "lowerB", "focus", "rest"];
+    default:
+      return [...schedule];
+  }
+}
 /** Each transformation project reorders the shared split so its focus muscles come first
  * (the first two lifts of a day get the extra set from phase 1) and adds one focus lift.
  * The weekly layout itself stays player-defined in Settings. */
 export const projectPrograms = {
   toji: {
     focus: ["Lats", "Side delts", "ปีกหลัง", "ไหล่ข้าง"],
+    focusDay: [
+      "single-arm-cable-pulldown",
+      "cable-lateral-raise",
+      "lat-biased-row",
+      "machine-lateral-raise",
+      "rear-delt-cable-fly",
+      "cable-curl",
+    ],
     upperA: [
       "lat-pulldown",
       "cable-lateral-raise",
@@ -58,6 +125,14 @@ export const projectPrograms = {
   },
   jinwoo: {
     focus: ["Back", "Core", "หลัง", "แกนกลาง"],
+    focusDay: [
+      "lat-biased-row",
+      "hanging-leg-raise",
+      "cable-row",
+      "cable-crunch",
+      "dumbbell-lateral-raise",
+      "neutral-grip-pulldown",
+    ],
     upperA: [
       "lat-pulldown",
       "chest-supported-row",
@@ -85,6 +160,14 @@ export const projectPrograms = {
   },
   baki: {
     focus: ["Legs", "Arms", "ขา", "แขน"],
+    focusDay: [
+      "hack-squat",
+      "hammer-curl",
+      "leg-curl",
+      "overhead-triceps-extension",
+      "calf-raise",
+      "incline-dumbbell-curl",
+    ],
     upperA: [
       "lat-pulldown",
       "bench-press",
@@ -118,6 +201,14 @@ export const projectPrograms = {
   },
   wayne: {
     focus: ["Chest", "Upper back", "อก", "หลังส่วนบน"],
+    focusDay: [
+      "incline-smith-press",
+      "chest-supported-row",
+      "cable-fly",
+      "reverse-pec-deck",
+      "cable-lateral-raise",
+      "triceps-pushdown",
+    ],
     upperA: [
       "bench-press",
       "chest-supported-row",
@@ -145,8 +236,12 @@ export const BW_SWAPS = {
 };
 export function programDays(ref) {
   const program = projectPrograms[ref] || {};
+  // A project's `focus` holds its focus-muscle labels; its focus session is `focusDay`.
   return Object.fromEntries(
-    Object.keys(days).map((d) => [d, program[d] || days[d]]),
+    Object.keys(days).map((d) => [
+      d,
+      (d === "focus" ? program.focusDay : program[d]) || days[d],
+    ]),
   );
 }
 export const numberIn = (v, min, max) =>
