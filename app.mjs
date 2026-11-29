@@ -9,6 +9,7 @@ import {
   strengthPanel,
   records,
   metric,
+  buildId,
 } from "./interface.mjs";
 import { renderTransformation, activeProject } from "./transformation.mjs";
 import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
@@ -2591,6 +2592,7 @@ function settings() {
       "รุ่นนี้ยังไม่มีโค้ช AI การสแกนภาพ การซิงก์ และการเชื่อมต่อนาฬิกา",
     ),
   );
+  msg(data, t("App version ", "เวอร์ชันแอป ") + buildId);
 }
 document.getElementById("language").onclick = () =>
   save((s) => {

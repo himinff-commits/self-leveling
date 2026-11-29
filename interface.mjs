@@ -320,3 +320,7 @@ export function strengthPanel(parent, context) {
   }
   show(sessionStorage.getItem("strength-view") === "Radar" ? "Radar" : "Stats");
 }
+
+/** Short build id from the release query on this module, e.g. "7cf337". */
+export const buildId =
+  new URL(import.meta.url).searchParams.get("release")?.slice(-12, -6) || "dev";

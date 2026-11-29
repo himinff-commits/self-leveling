@@ -12,7 +12,7 @@ import {
 } from "./engine.mjs";
 import { refs, activeProject, rememberProject } from "./transformation.mjs";
 import { hunterProfile, BUILDS } from "./rank.mjs";
-import { crest } from "./interface.mjs";
+import { crest, buildId } from "./interface.mjs";
 
 let step = 0;
 let manual = false;
@@ -220,6 +220,7 @@ export function renderOnboarding({
       },
       "ob-link",
     );
+    el("small", root, t("Version ", "เวอร์ชัน ") + buildId, "ob-version");
   }
 
   if (step === 1) {
