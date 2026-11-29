@@ -332,8 +332,8 @@ export function renderOnboarding({
       "p",
       body,
       t(
-        "Four sessions a week: Upper A, Lower A, Upper B, Lower B. You can move them to other weekdays in Settings.",
-        "ฝึก 4 วันต่อสัปดาห์: ช่วงบน A, ช่วงล่าง A, ช่วงบน B, ช่วงล่าง B ย้ายวันได้ที่หน้าตั้งค่า",
+        "Next you choose how many days a week you can train. You can move training days later in Settings.",
+        "หน้าถัดไปจะถามว่าเข้ายิมได้กี่วันต่อสัปดาห์ ย้ายวันฝึกทีหลังได้ที่หน้าตั้งค่า",
       ),
       "muted ob-small",
     );
@@ -591,20 +591,37 @@ export function renderOnboarding({
     };
     kcal.oninput = fat.oninput = update;
     update();
+    const surplus = (LEVEL[draft.level] ?? LEVEL.beginner).surplus;
+    const shiftText =
+      draft.goal === "cut"
+        ? t(", then − 400 kcal to lose fat.", " แล้วลบ 400 kcal เพื่อลดไขมัน")
+        : draft.goal === "gain"
+          ? t(
+              ", then + " +
+                surplus +
+                " kcal to build muscle (beginner +300, intermediate +200, experienced +150: the longer you have trained, the slower muscle comes, so the surplus is smaller).",
+              " แล้วบวก " +
+                surplus +
+                " kcal เพื่อเพิ่มกล้าม (มือใหม่ +300, ระดับกลาง +200, มีประสบการณ์ +150 ยิ่งฝึกมานาน กล้ามยิ่งขึ้นช้า จึงบวกน้อยลง)",
+            )
+          : t(
+              ", with nothing added or removed to maintain your weight.",
+              " โดยไม่บวกไม่ลบ เพื่อรักษาน้ำหนัก",
+            );
     el(
       "p",
       body,
       t(
         "Resting energy (Mifflin–St Jeor) × " +
           s.activity +
-          " for your activity, then −400 kcal to lose fat or +" +
-          LEVEL[draft.level].surplus +
-          " to build muscle (smaller for experienced lifters, who gain more slowly). It is an estimate: if your 7-day average weight does not move as planned after 2–3 weeks, adjust by 100–200 kcal.",
+          " for your activity" +
+          shiftText +
+          " It is an estimate: if your 7-day average weight does not move as planned after 2–3 weeks, adjust by 100–200 kcal.",
         "พลังงานขณะพัก (สูตร Mifflin–St Jeor) × " +
           s.activity +
-          " ตามกิจกรรมของคุณ แล้วลบ 400 kcal ถ้าลดไขมัน หรือบวก " +
-          LEVEL[draft.level].surplus +
-          " ถ้าเพิ่มกล้าม (คนเล่นนานบวกน้อยกว่า เพราะกล้ามขึ้นช้ากว่า) ตัวเลขนี้เป็นค่าประมาณ ถ้าผ่านไป 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่เป็นตามแผน ให้ปรับขึ้นหรือลง 100–200 kcal",
+          " ตามกิจกรรมของคุณ" +
+          shiftText +
+          " ตัวเลขนี้เป็นค่าประมาณ ถ้าผ่านไป 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่เป็นตามแผน ให้ปรับขึ้นหรือลง 100–200 kcal",
       ),
       "muted ob-small",
     );

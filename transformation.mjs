@@ -85,7 +85,7 @@ export function activeProject(s) {
   return (
     s.transformation ?? {
       ref: "toji",
-      name: "PROJECT TOJI",
+      name: "Project Toji Fushiguro",
       goal: "",
       priority: "",
       image: "",
