@@ -2612,21 +2612,25 @@ async function boot() {
     navigator.storage?.persist?.().catch(() => {});
     if ("serviceWorker" in navigator) {
       const previousWorker = navigator.serviceWorker.controller;
+      // A new version took over. Reload straight away when the app is in the
+      // background; otherwise show a bar above everything (including the
+      // first-run screens) and reload the next time the app comes back.
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (
-          !previousWorker ||
-          previousWorker === navigator.serviceWorker.controller
-        )
-          return;
-        const update = document.createElement("button");
-        update.textContent = t("Open updated version", "เปิดเวอร์ชันใหม่");
-        update.onclick = () => location.reload();
-        notice.replaceChildren(update);
-        update.style.pointerEvents = "auto";
+        if (!previousWorker || updateReady) return;
+        updateReady = true;
+        if (document.hidden) return location.reload();
+        const bar = el("button", document.body, undefined, "update-bar");
+        bar.type = "button";
+        bar.textContent = t(
+          "New version ready · tap to update",
+          "มีเวอร์ชันใหม่ · แตะเพื่ออัปเดต",
+        );
+        bar.onclick = () => location.reload();
       });
       navigator.serviceWorker
         .register("./sw.js", { updateViaCache: "none" })
         .then((reg) => {
+          swReg = reg;
           if (previousWorker && navigator.onLine) reg.update().catch(() => {});
         })
         .catch(() => {
@@ -2642,6 +2646,15 @@ async function boot() {
       e.message;
   }
 }
+let swReg = null;
+let updateReady = false;
+// iPhone home-screen apps resume instead of relaunching, so check for a new
+// version every time the app comes back to the screen.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (updateReady) return location.reload();
+  if (navigator.onLine) swReg?.update().catch(() => {});
+});
 document.addEventListener("visibilitychange", async () => {
   if (!document.hidden && date !== isoDay()) {
     date = isoDay();
