@@ -3644,3 +3644,123 @@ body.focused .program-links {
 .swap-option:focus-visible {
   border-color: var(--blue);
 }
+
+/* Training banner after the day's quest is claimed */
+.quest-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #3cc8a066;
+  background: #3cc8a01f;
+  color: #7fe6c4;
+  font-weight: 600;
+}
+.quest-done svg {
+  width: 18px;
+  height: 18px;
+}
+button.quest-done {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* Session report window */
+.report-window {
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.report-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.report-top h2 {
+  margin: 4px 0;
+  font-size: 18px;
+}
+.report-top p {
+  margin: 0;
+}
+.report-grade {
+  font-size: 46px;
+  line-height: 1;
+  min-width: 56px;
+  text-align: center;
+  color: #9fd4ff;
+  text-shadow: 0 0 14px #438cffaa;
+}
+.report-grade.grade-S {
+  color: #ffd166;
+  text-shadow: 0 0 16px #ffb000aa;
+}
+.report-grade.grade-C {
+  color: var(--dim);
+  text-shadow: none;
+}
+.report-note,
+.report-next {
+  font-size: 13px;
+  color: var(--dim);
+  margin: 8px 0;
+}
+.report-next {
+  color: var(--ink);
+}
+.report-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.report-tiles div {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--up);
+  border: 1px solid var(--line);
+}
+.report-tiles small,
+.report-tiles span {
+  display: block;
+  font-size: 12px;
+  color: var(--dim);
+}
+.report-tiles b {
+  display: block;
+  font-size: 18px;
+}
+.report-window .up {
+  color: #3cc8a0;
+}
+.report-window .down {
+  color: #ffc864;
+}
+.report-window .same {
+  color: var(--dim);
+}
+.report-pr {
+  margin: 6px 0;
+  color: #ffc864;
+  font-weight: 600;
+}
+.report-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.report-list summary {
+  cursor: pointer;
+  padding: 6px 0;
+  color: var(--dim);
+}
+.report-window > button {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 46px;
+}

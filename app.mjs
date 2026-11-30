@@ -14,6 +14,7 @@ import {
 import { renderTransformation, activeProject } from "./transformation.mjs";
 import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
 import { macroPicker, macroLabel } from "./macros.mjs";
+import { sessionReport, WEEKLY_GAIN } from "./report.mjs";
 import {
   schedule,
   trainingDays,
@@ -933,6 +934,185 @@ async function finishWorkout(complete) {
     },
     true,
   );
+  // Let the XP ring play first; the report opens once it closes.
+  const afterBurst = () =>
+    document.querySelector(".xp-burst")
+      ? setTimeout(afterBurst, 200)
+      : showReport();
+  setTimeout(afterBurst, 100);
+}
+/** Session report (option C): grade, XP, volume and RIR, records, progress counts,
+ * every exercise against last time, and next-time loads. Rebuilt from logged sets. */
+function showReport() {
+  const { r, plan } = context();
+  const quest = onDate("quests").find((q) => q.kind === "training");
+  if (!quest || !plan.items.length) return;
+  const rep = sessionReport({
+    date,
+    plan,
+    sets: state.sets,
+    library: exercises,
+    bodyweight: currentWeight(),
+    level: state.profile.level,
+    readiness: r,
+    increment: state.profile.increment,
+    minutes: quest.minutes,
+  });
+  const name = (id) => langName(exercises.find((e) => e.id === id));
+  const pct = (x) => (x >= 0 ? "+" : "") + Math.round(x * 1000) / 10 + " %";
+  const back = el("div", document.body, undefined, "sys-modal");
+  const win = el("div", back, undefined, "sys-window report-window");
+  win.setAttribute("role", "dialog");
+  win.setAttribute("aria-modal", "true");
+  win.setAttribute("aria-labelledby", "report-title");
+  el("small", win, "SYSTEM", "sys-tag");
+  const top = el("div", win, undefined, "report-top");
+  const head = el("div", top);
+  const h = el("h2", head, "[ QUEST CLEAR ] " + t(...days[plan.day]));
+  h.id = "report-title";
+  const xp =
+    (quest.partial ? QUEST_XP.training / 2 : QUEST_XP.training) +
+    (questStreak().bonus[date] || 0);
+  el(
+    "p",
+    head,
+    "+" +
+      xp +
+      " XP" +
+      (rep.minutes ? " · " + rep.minutes + " min" : "") +
+      " · " +
+      rep.done +
+      "/" +
+      rep.planned +
+      " " +
+      t("sets", "เซต"),
+    "muted",
+  );
+  const g = el("strong", top, rep.grade, "report-grade grade-" + rep.grade);
+  g.setAttribute("aria-label", t("Grade ", "เกรด ") + rep.grade);
+  const level = state.profile.level ?? "beginner";
+  const pace = Math.round((WEEKLY_GAIN[level] ?? 0.025) * 1000) / 10;
+  el(
+    "p",
+    win,
+    rep.baseline
+      ? t(
+          "First time with these exercises: today is your starting point.",
+          "ครั้งแรกของท่าชุดนี้ วันนี้คือจุดเริ่มต้น",
+        )
+      : {
+          S: t(
+            "Much faster than planned for your training age.",
+            "พัฒนาเร็วกว่าที่ควรสำหรับระดับคุณมาก",
+          ),
+          A: t("On pace or better.", "พัฒนาตามแผนหรือดีกว่า"),
+          B: t(
+            "Completed, but most lifts held steady.",
+            "ทำครบ แต่ส่วนใหญ่ยังเท่าเดิม",
+          ),
+          C: t(
+            "Incomplete, or several lifts dropped.",
+            "ยังไม่ครบ หรือหลายท่าลดลง",
+          ),
+        }[rep.grade] +
+          " " +
+          t(
+            "Expected pace: about +" + pace + " % estimated 1RM per week.",
+            "เป้าปกติ: 1RM ประมาณ +" + pace + " % ต่อสัปดาห์",
+          ),
+    "report-note",
+  );
+  const tiles = el("div", win, undefined, "report-tiles");
+  const tile = (label, value, sub, cls = "") => {
+    const d = el("div", tiles);
+    el("small", d, label);
+    el("b", d, value);
+    if (sub) el("span", d, sub, cls);
+  };
+  tile(
+    t("Volume", "ปริมาณรวม"),
+    rep.volume.toLocaleString() + " kg",
+    rep.volumeChange === null
+      ? t("first time", "ครั้งแรก")
+      : pct(rep.volumeChange) + " " + t("vs last", "จากครั้งก่อน"),
+    rep.volumeChange === null ? "" : rep.volumeChange >= 0 ? "up" : "down",
+  );
+  tile(
+    t("Average RIR", "RIR เฉลี่ย"),
+    rep.avgRir === null ? "—" : String(Math.round(rep.avgRir * 10) / 10),
+    t("target ", "เป้า ") + rep.targetRir + (rep.rirOk ? " ✓" : " ⚠"),
+    rep.rirOk ? "" : "down",
+  );
+  for (const p of rep.prs)
+    el(
+      "p",
+      win,
+      "★ " +
+        t("New record: ", "สถิติใหม่: ") +
+        name(p.id) +
+        " " +
+        p.best.load +
+        " kg × " +
+        p.best.reps,
+      "report-pr",
+    );
+  const counts = el("div", win, undefined, "report-counts");
+  for (const [k, en, th] of [
+    ["up", "Improved", "ดีขึ้น"],
+    ["same", "Held", "เท่าเดิม"],
+    ["down", "Dropped", "ลดลง"],
+    ["new", "New", "ท่าใหม่"],
+  ]) {
+    if (!rep.counts[k]) continue;
+    const row2 = el("div", counts, undefined, "report-row");
+    el("span", row2, t(en, th));
+    el("b", row2, rep.counts[k] + " " + t("exercises", "ท่า"), k);
+  }
+  const list = el("details", win, undefined, "report-list");
+  el("summary", list, t("Every exercise", "ดูทุกท่า"));
+  for (const i of rep.items) {
+    const row2 = el("div", list, undefined, "report-row");
+    el("span", row2, name(i.id));
+    el(
+      "b",
+      row2,
+      (i.best.e1rm ? i.best.load + " × " + i.best.reps : "—") +
+        (i.change === null ? "" : " · " + pct(i.change)),
+      i.status === "fast" || i.status === "met"
+        ? "up"
+        : i.status === "down"
+          ? "down"
+          : "same",
+    );
+  }
+  const raise = rep.items.filter((i) => i.next.action === "increase");
+  el(
+    "p",
+    win,
+    t("Next time: ", "ครั้งหน้า: ") +
+      (raise.length
+        ? raise.map((i) => name(i.id) + " " + i.next.load + " kg").join(" · ")
+        : t(
+            "keep the loads and aim for more reps.",
+            "ใช้น้ำหนักเดิม แล้วพยายามเพิ่มจำนวนครั้ง",
+          )),
+    "report-next",
+  );
+  const close = el("button", win, t("Close", "ปิด"), "primary");
+  close.type = "button";
+  const done = () => {
+    back.remove();
+    document.removeEventListener("keydown", key);
+  };
+  const key = (e) => {
+    if (e.key === "Escape") done();
+  };
+  document.addEventListener("keydown", key);
+  close.onclick = done;
+  back.onclick = (e) => {
+    if (e.target === back) done();
+  };
+  close.focus();
 }
 function endEarlyButton(p) {
   const b = btn(
@@ -1447,6 +1627,28 @@ function training() {
     );
     row(b, completed + " / " + total + " " + t("working sets", "เซตจริง"));
     meter(b, completed, total);
+  }
+  if (active && doneToday) {
+    // The day's quest is claimed: show it as done instead of offering a new mission.
+    const training = doneToday.kind === "training";
+    const done = el(training ? "button" : "div", b, undefined, "quest-done");
+    if (training) {
+      /** @type {HTMLButtonElement} */ (done).type = "button";
+      done.onclick = showReport;
+    }
+    icon(done, "check");
+    el(
+      "span",
+      done,
+      (doneToday.kind === "recovery"
+        ? t("Recovery quest complete", "ภารกิจพักฟื้นสำเร็จ")
+        : doneToday.partial
+          ? t("Workout ended early", "จบการฝึกก่อนครบ")
+          : t("Mission complete", "ภารกิจสำเร็จ")) +
+        (doneToday.minutes ? " · " + doneToday.minutes + " min" : "") +
+        (training ? " · " + t("View report", "ดูสรุป") : ""),
+    );
+  } else if (active) {
     btn(
       b,
       focusMission
