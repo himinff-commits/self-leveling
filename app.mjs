@@ -728,7 +728,13 @@ function render() {
     library,
     science,
     transformation: () => renderTransformation(uiContext()),
-    progress: () => progressView(uiContext()),
+    progress: () => {
+      const first = main.children.length;
+      progressView(uiContext());
+      // Training history goes first: it is what players look for most.
+      if (state.profile)
+        main.insertBefore(trainingHistory(main), main.children[first] ?? null);
+    },
   })[page]();
 }
 function recovery() {
@@ -943,21 +949,72 @@ async function finishWorkout(complete) {
 }
 /** Session report (option C): grade, XP, volume and RIR, records, progress counts,
  * every exercise against last time, and next-time loads. Rebuilt from logged sets. */
-function showReport() {
-  const { r, plan } = context();
-  const quest = onDate("quests").find((q) => q.kind === "training");
-  if (!quest || !plan.items.length) return;
-  const rep = sessionReport({
-    date,
+/** Plan and readiness for any date. Past dates use that day's check-in and swaps; if the
+ * plan cannot be rebuilt (schedule changed since), the logged exercises stand in for it. */
+function planFor(d) {
+  if (d === date) return context();
+  const r = onDate("sets", d).some((s) => s.pain)
+    ? { mode: "stop", score: null }
+    : readiness(onDate("recovery", d)[0], state.recovery);
+  const plan = session(
+    d,
+    state.profile.minutes,
+    r,
+    exercises,
+    state.profile.week,
+    standingSwaps(state, d),
+    state.phase?.level || 0,
+    activeProject(state).ref,
+  );
+  const work = onDate("sets", d).filter(
+    (s) => !s.warmup && s.technique && !s.pain,
+  );
+  if (!plan.items.length && work.length) {
+    // Sets logged off-schedule (e.g. on a recovery day): an "extra session".
+    plan.extra = true;
+    const ids = [...new Set(work.map((s) => s.exercise))];
+    plan.items = ids.map((id) => ({
+      id,
+      base: id,
+      count: work.filter((s) => s.exercise === id).length,
+      rir: 3,
+    }));
+  }
+  return { r, plan };
+}
+/** Report for a date with logged training, or null. */
+function reportFor(d) {
+  const { r, plan } = planFor(d);
+  const quest = onDate("quests", d).find((q) => q.kind === "training");
+  if (!plan.items.length || (!quest && !onDate("sets", d).length)) return null;
+  return {
     plan,
-    sets: state.sets,
-    library: exercises,
-    bodyweight: currentWeight(),
-    level: state.profile.level,
-    readiness: r,
-    increment: state.profile.increment,
-    minutes: quest.minutes,
-  });
+    quest,
+    rep: sessionReport({
+      date: d,
+      plan,
+      sets: state.sets,
+      library: exercises,
+      bodyweight: currentWeight(),
+      level: state.profile.level,
+      readiness: r,
+      increment: state.profile.increment,
+      minutes: quest?.minutes,
+    }),
+  };
+}
+const sessionName = (plan) =>
+  plan.extra ? t("Extra session", "ฝึกนอกตาราง") : t(...days[plan.day]);
+const dayLabel = (d) =>
+  new Date(d + "T12:00:00").toLocaleDateString(
+    state.lang === "th" ? "th-TH" : "en-GB",
+    { weekday: "short", day: "numeric", month: "short" },
+  );
+function showReport(d = date) {
+  const found = reportFor(typeof d === "string" ? d : date);
+  if (!found) return;
+  const { plan, quest, rep } = found;
+  d = rep.date;
   const name = (id) => langName(exercises.find((e) => e.id === id));
   const pct = (x) => (x >= 0 ? "+" : "") + Math.round(x * 1000) / 10 + " %";
   const back = el("div", document.body, undefined, "sys-modal");
@@ -968,17 +1025,21 @@ function showReport() {
   el("small", win, "SYSTEM", "sys-tag");
   const top = el("div", win, undefined, "report-top");
   const head = el("div", top);
-  const h = el("h2", head, "[ QUEST CLEAR ] " + t(...days[plan.day]));
+  const h = el(
+    "h2",
+    head,
+    (quest ? "[ QUEST CLEAR ] " : "[ SESSION ] ") + sessionName(plan),
+  );
+  if (d !== date) el("small", head, dayLabel(d), "kicker");
   h.id = "report-title";
-  const xp =
-    (quest.partial ? QUEST_XP.training / 2 : QUEST_XP.training) +
-    (questStreak().bonus[date] || 0);
+  const xp = quest
+    ? (quest.partial ? QUEST_XP.training / 2 : QUEST_XP.training) +
+      (questStreak().bonus[d] || 0)
+    : 0;
   el(
     "p",
     head,
-    "+" +
-      xp +
-      " XP" +
+    (xp ? "+" + xp + " XP" : t("Not finished", "ยังไม่กดจบ")) +
       (rep.minutes ? " · " + rep.minutes + " min" : "") +
       " · " +
       rep.done +
@@ -2588,6 +2649,73 @@ const restText = (sec) => {
 };
 /** The week at a glance on the training page: tap a day to see its exercises,
  * sets and reps before checking in. Planned sets assume normal readiness. */
+/** Progress page: every logged day, newest first; training days open their report. */
+let historyAll = false;
+function trainingHistory(parent) {
+  const b = box(parent, t("Training history", "ประวัติการฝึก"));
+  b.id = "training-history";
+  historyItems(b);
+  return b;
+}
+function historyItems(b) {
+  const dates = [
+    ...new Set([
+      ...state.quests.map((q) => q.date),
+      ...state.sets.filter((s) => !s.warmup).map((s) => s.date),
+    ]),
+  ]
+    .sort()
+    .reverse();
+  if (!dates.length) {
+    msg(b, t("Finished sessions appear here.", "เซสชันที่ฝึกเสร็จจะแสดงที่นี่"));
+    return;
+  }
+  const list = el("div", b, undefined, "history-list");
+  for (const d of historyAll ? dates : dates.slice(0, 14)) {
+    const quest = onDate("quests", d)[0];
+    const found = reportFor(d);
+    const item = el(found ? "button" : "div", list, undefined, "history-item");
+    if (found) {
+      /** @type {HTMLButtonElement} */ (item).type = "button";
+      item.onclick = () => showReport(d);
+    }
+    const rep = found?.rep;
+    el(
+      "strong",
+      item,
+      rep ? rep.grade : "✓",
+      "history-grade" + (rep ? " grade-" + rep.grade : " rec"),
+    );
+    const text = el("div", item);
+    el(
+      "b",
+      text,
+      dayLabel(d) +
+        " · " +
+        (found ? sessionName(found.plan) : t("Recovery mission", "ภารกิจพักฟื้น")),
+    );
+    if (rep)
+      el(
+        "span",
+        text,
+        [
+          rep.minutes ? rep.minutes + " min" : "",
+          rep.done + "/" + rep.planned + " " + t("sets", "เซต"),
+          rep.volume.toLocaleString() + " kg",
+          quest?.partial ? t("ended early", "จบก่อนครบ") : "",
+          found.quest ? "" : t("not finished", "ยังไม่กดจบ"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    if (rep?.counts.up) el("em", item, "↑" + rep.counts.up, "up");
+  }
+  if (!historyAll && dates.length > 14)
+    btn(b, t("Show all", "ดูทั้งหมด") + " (" + dates.length + ")", () => {
+      historyAll = true;
+      render();
+    });
+}
 function weekPreview(parent) {
   const week = state.profile.week ?? schedule;
   const todayIdx = (new Date(date + "T12:00:00").getDay() + 6) % 7;
@@ -2622,7 +2750,16 @@ function weekPreview(parent) {
     if (mode === "rest" || mode === "recovery") c.classList.add("off");
     el("b", c, short[i]);
     el("span", c, t(...shortMode[mode]));
+    // Days already logged this week show ✓ and their grade; tapping opens the report.
+    const day = shiftDay(date, i - todayIdx);
+    const doneDay = day <= date && onDate("quests", day).length > 0;
+    const logged = doneDay ? reportFor(day) : null;
+    if (doneDay) {
+      c.classList.add("done");
+      el("small", c, "✓" + (logged ? " " + logged.rep.grade : ""), "pill-done");
+    }
     c.onclick = () => {
+      if (logged) showReport(day);
       previewDay = i;
       render();
       document

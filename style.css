@@ -3764,3 +3764,71 @@ button.quest-done {
   margin-top: 10px;
   min-height: 46px;
 }
+
+/* Training history (Progress) and logged days in the week strip */
+.history-list {
+  display: grid;
+  gap: 8px;
+}
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--up);
+}
+button.history-item {
+  cursor: pointer;
+}
+button.history-item:hover,
+button.history-item:focus-visible {
+  border-color: var(--blue);
+}
+.history-item > div {
+  flex: 1;
+  min-width: 0;
+}
+.history-item b,
+.history-item span {
+  display: block;
+}
+.history-item span {
+  font-size: 13px;
+  color: var(--dim);
+}
+.history-item em {
+  font-style: normal;
+  color: #3cc8a0;
+  font-weight: 600;
+}
+.history-grade {
+  min-width: 32px;
+  text-align: center;
+  font-size: 24px;
+  color: #9fd4ff;
+}
+.history-grade.grade-S {
+  color: #ffd166;
+}
+.history-grade.grade-C {
+  color: var(--dim);
+}
+.history-grade.rec {
+  color: #7fe6c4;
+  font-size: 20px;
+}
+.week-pill.done {
+  border-color: #3cc8a066;
+}
+.week-pill .pill-done {
+  display: block;
+  font-size: 11px;
+  color: #7fe6c4;
+  font-weight: 600;
+}
