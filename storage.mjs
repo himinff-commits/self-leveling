@@ -135,6 +135,23 @@ export function validate(s) {
     throw Error("Invalid interface settings.");
   if (s?.bwLifts !== undefined && typeof s.bwLifts !== "boolean")
     throw Error("Invalid interface settings.");
+  const iso = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  if (
+    s?.deload !== undefined &&
+    s.deload !== null &&
+    !(
+      iso(s.deload.start) &&
+      iso(s.deload.end) &&
+      s.deload.start <= s.deload.end
+    )
+  )
+    throw Error("Invalid light week.");
+  if (
+    s?.deloadSkip !== undefined &&
+    s.deloadSkip !== null &&
+    !iso(s.deloadSkip)
+  )
+    throw Error("Invalid light week.");
   if (
     s?.referenceShelf !== undefined &&
     (!s.referenceShelf ||

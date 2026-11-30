@@ -300,10 +300,11 @@ export function session(
   swaps = {},
   phase = 0,
   ref = "",
+  deload = false,
 ) {
   const days = programDays(ref);
   const day = week[(new Date(date + "T12:00:00").getDay() + 6) % 7];
-  const plan = { day, reason: recovery.mode, minutes: 0, items: [] };
+  const plan = { day, reason: recovery.mode, minutes: 0, items: [], deload };
   if (
     !days[day] ||
     !["ready", "reduce"].includes(recovery.mode) ||
@@ -323,8 +324,9 @@ export function session(
         : base;
     const priority = days[day].indexOf(id) < 2;
     const planned = phase >= 1 && priority ? 3 : 2;
+    // Low readiness or a light week (deload) halves the sets.
     const count =
-      recovery.mode === "ready"
+      recovery.mode === "ready" && !deload
         ? planned
         : Math.max(1, Math.floor(planned / 2));
     const duration = 60 + 45 * count + ex.rest * (count - 1);
@@ -334,11 +336,52 @@ export function session(
       id: ex.id,
       base: id,
       count,
-      rir: recovery.mode === "ready" ? (phase === 0 ? 3 : 2) : 4,
+      rir:
+        (recovery.mode === "ready" ? (phase === 0 ? 3 : 2) : 4) +
+        (deload ? 2 : 0),
     });
   }
   plan.minutes = plan.items.length ? Math.ceil(used / 60) : 0;
   return plan;
+}
+/** Light week (deload): 7 days from `start` to `end` inclusive. */
+export function deloadActive(d, date) {
+  return Boolean(d?.start && d.start <= date && date <= d.end);
+}
+const DAY_MS = 864e5;
+const dayGap = (a, b) =>
+  Math.round(
+    (Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / DAY_MS,
+  );
+const GRADE_RANK = { S: 4, A: 3, B: 2, C: 1 };
+/** Why a light week is worth suggesting now, or null. Reductions in training stress
+ * to manage fatigue (Bell et al. 2023); a 1-week full break did not change growth and
+ * slightly lowered strength (Coleman et al. 2024), so the light week keeps training.
+ * Signals: "grades" — the last two graded sessions each fell below the one before;
+ * "readiness" — 3+ low-readiness check-ins in the last 7 days; "weeks" — 8+ weeks of
+ * training since the first session or the last light week. Quiet during a light week,
+ * within 7 days after one ends, and for 7 days after the player skips a suggestion.
+ * @param {{ date: string, quests: any[], grades: string[], lowReadiness: number,
+ *   last?: { start: string, end: string }, skipped?: string }} o */
+export function deloadSignal(o) {
+  if (o.last && dayGap(o.date, o.last.end) < 7) return null;
+  if (o.skipped && dayGap(o.date, o.skipped) < 7) return null;
+  const g = o.grades.filter((x) => GRADE_RANK[x]).slice(-3);
+  if (
+    g.length === 3 &&
+    GRADE_RANK[g[2]] < GRADE_RANK[g[1]] &&
+    GRADE_RANK[g[1]] < GRADE_RANK[g[0]]
+  )
+    return "grades";
+  if (o.lowReadiness >= 3) return "readiness";
+  const trained = o.quests
+    .filter((q) => q.kind === "training" && q.date <= o.date)
+    .map((q) => q.date)
+    .sort();
+  const since = o.last?.end ?? trained[0];
+  if (since && trained.some((d) => d > since) && dayGap(o.date, since) >= 56)
+    return "weeks";
+  return null;
 }
 /** Movement patterns that load several joints heavily; they get a two-step warm-up. */
 const COMPOUND = new Set([

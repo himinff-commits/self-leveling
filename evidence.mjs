@@ -117,6 +117,45 @@ export const references = [
     rules: ["training.warmup"],
   },
   {
+    id: "coleman-2024",
+    doi: "10.7717/peerj.16777",
+    url: "https://doi.org/10.7717/peerj.16777",
+    title:
+      "Gaining more from doing less? The effects of a one-week deload period during supervised resistance training on muscular adaptations",
+    year: 2024,
+    authors: "Coleman M, Burke R, Augustin F et al.",
+    studyDesign: "Randomised controlled trial",
+    population: "39 resistance-trained adults on a 9-week high-volume program.",
+    finding:
+      "A 1-week full break at the midpoint did not change lower-body hypertrophy, power or endurance, but lower-body strength improved less than with continuous training.",
+    limitation:
+      "One full-break design; reduced-volume deloads were not tested.",
+    confidence: "Limited",
+    applicability:
+      "Make the light week lighter training (half the sets, RIR +2, same loads) rather than a full stop.",
+    rules: ["training.deload"],
+  },
+  {
+    id: "bell-2023",
+    doi: "10.1186/s40798-023-00633-0",
+    url: "https://doi.org/10.1186/s40798-023-00633-0",
+    title:
+      "Integrating Deloading into Strength and Physique Sports Training Programmes: An International Delphi Consensus Approach",
+    year: 2023,
+    authors:
+      "Bell L, Strafford BW, Coleman M, Androulakis Korakakis P, Nolan D",
+    studyDesign: "Delphi consensus of coaches",
+    population: "Strength and physique sport coaches.",
+    finding:
+      "Defines deloading as a planned reduction in training stress to manage fatigue and improve readiness for the next block.",
+    limitation:
+      "Expert opinion, not outcome data; how often to deload is not established.",
+    confidence: "Limited",
+    applicability:
+      "Suggest a light week from fatigue signals and time since the last one; the player decides.",
+    rules: ["training.deload"],
+  },
+  {
     id: "currier-2023",
     doi: "10.1136/bjsports-2023-106807",
     url: "https://doi.org/10.1136/bjsports-2023-106807",

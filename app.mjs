@@ -19,6 +19,8 @@ import {
   schedule,
   trainingDays,
   weekFor,
+  deloadActive,
+  deloadSignal,
   itemSetIds,
   warmupSets,
   warmupItems,
@@ -205,6 +207,7 @@ function context() {
     standingSwaps(state, date),
     state.phase?.level || 0,
     activeProject(state).ref,
+    deloadActive(state.deload, date),
   );
   return { r, plan };
 }
@@ -1118,6 +1121,7 @@ function planFor(d) {
     standingSwaps(state, d),
     state.phase?.level || 0,
     activeProject(state).ref,
+    deloadActive(state.deload, d),
   );
   const work = onDate("sets", d).filter(
     (s) => !s.warmup && s.technique && !s.pain,
@@ -1153,6 +1157,7 @@ function reportFor(d) {
       readiness: r,
       increment: state.profile.increment,
       minutes: quest?.minutes,
+      deload: plan.deload,
     }),
   };
 }
@@ -1209,26 +1214,31 @@ function showReport(d = date) {
   el(
     "p",
     win,
-    rep.baseline
+    rep.deload
       ? t(
-          "First time with these exercises: today is your starting point.",
-          "ครั้งแรกของท่าชุดนี้ วันนี้คือจุดเริ่มต้น",
+          "Light week: no grade. Easier sessions help you recover for the next block.",
+          "สัปดาห์เบา: ไม่คิดเกรด เซสชันเบาช่วยให้ฟื้นตัวก่อนช่วงถัดไป",
         )
-      : {
-          S: t(
-            "Much faster than planned for your training age.",
-            "พัฒนาเร็วกว่าที่ควรสำหรับระดับคุณมาก",
-          ),
-          A: t("On pace or better.", "พัฒนาตามแผนหรือดีกว่า"),
-          B: t(
-            "Completed, but most lifts held steady.",
-            "ทำครบ แต่ส่วนใหญ่ยังเท่าเดิม",
-          ),
-          C: t(
-            "Incomplete, or several lifts dropped.",
-            "ยังไม่ครบ หรือหลายท่าลดลง",
-          ),
-        }[rep.grade] +
+      : rep.baseline
+        ? t(
+            "First time with these exercises: today is your starting point.",
+            "ครั้งแรกของท่าชุดนี้ วันนี้คือจุดเริ่มต้น",
+          )
+        : {
+            S: t(
+              "Much faster than planned for your training age.",
+              "พัฒนาเร็วกว่าที่ควรสำหรับระดับคุณมาก",
+            ),
+            A: t("On pace or better.", "พัฒนาตามแผนหรือดีกว่า"),
+            B: t(
+              "Completed, but most lifts held steady.",
+              "ทำครบ แต่ส่วนใหญ่ยังเท่าเดิม",
+            ),
+            C: t(
+              "Incomplete, or several lifts dropped.",
+              "ยังไม่ครบ หรือหลายท่าลดลง",
+            ),
+          }[rep.grade] +
           " " +
           t(
             "Expected pace: about +" + pace + " % estimated 1RM per week.",
@@ -1831,6 +1841,7 @@ function training() {
     document.body.classList.remove("focused");
   }
   b.classList.add("mission-banner");
+  lightWeek(b);
   el("small", b, t(...phaseNames[state.phase?.level ?? 0]), "kicker");
   el("p", b, t(...reasons[r.mode]), r.mode === "stop" ? "danger" : "");
   const questKind = trainingDays.includes(plan.day) ? "training" : "recovery";
@@ -2898,6 +2909,98 @@ const restText = (sec) => {
 };
 /** The week at a glance on the training page: tap a day to see its exercises,
  * sets and reps before checking in. Planned sets assume normal readiness. */
+/** Light week (deload): a chip while it runs; otherwise a SYSTEM suggestion when
+ * deloadSignal() finds a reason. The player starts or skips it. */
+function lightWeek(b) {
+  if (deloadActive(state.deload, date)) {
+    const left = daysBetween(state.deload.end, date) + 1;
+    const chip = el("div", b, undefined, "light-week");
+    el(
+      "span",
+      chip,
+      t("Light week · ", "สัปดาห์เบา · ") +
+        left +
+        t(left === 1 ? " day left" : " days left", " วันที่เหลือ") +
+        t(
+          " · half the sets, RIR +2, same loads",
+          " · เซตครึ่งเดียว RIR +2 น้ำหนักเดิม",
+        ),
+    );
+    btn(chip, t("End early", "จบก่อนกำหนด"), () =>
+      save((s) => {
+        s.deload = { start: s.deload.start, end: shiftDay(date, -1) };
+        if (s.deload.end < s.deload.start) s.deload = null;
+        // Ending it is a decision too: no new suggestion for the next 7 days.
+        s.deloadSkip = date;
+      }),
+    );
+    return;
+  }
+  const graded = [
+    ...new Set(
+      state.quests
+        .filter((q) => q.kind === "training" && q.date <= date)
+        .map((q) => q.date),
+    ),
+  ]
+    .sort()
+    .slice(-3)
+    .map((d) => reportFor(d)?.rep)
+    .filter((r) => r && !r.baseline)
+    .map((r) => r.grade);
+  const lowReadiness = state.recovery.filter(
+    (r) =>
+      daysBetween(date, r.date) >= 0 &&
+      daysBetween(date, r.date) < 7 &&
+      readiness(r, state.recovery).mode !== "ready",
+  ).length;
+  const why = deloadSignal({
+    date,
+    quests: state.quests,
+    grades: graded,
+    lowReadiness,
+    last: state.deload ?? undefined,
+    skipped: state.deloadSkip ?? undefined,
+  });
+  if (!why) return;
+  const card = el("div", b, undefined, "light-week suggest");
+  el("small", card, "SYSTEM", "sys-tag");
+  el(
+    "p",
+    card,
+    {
+      grades: t("Your grade fell two sessions in a row.", "เกรดตกติดกัน 2 เซสชัน"),
+      readiness: t(
+        "Readiness was low on 3 of the last 7 days.",
+        "ความพร้อมต่ำ 3 วันใน 7 วันที่ผ่านมา",
+      ),
+      weeks: t(
+        "8 weeks of training without a light week.",
+        "ฝึกมา 8 สัปดาห์แล้วยังไม่มีสัปดาห์เบา",
+      ),
+    }[why] +
+      " " +
+      t(
+        "Suggested: a 7-day light week with half the sets, RIR +2 and the same loads.",
+        "แนะนำ: สัปดาห์เบา 7 วัน เซตครึ่งเดียว RIR +2 น้ำหนักเดิม",
+      ),
+  );
+  const row2 = el("div", card, undefined, "program-links");
+  btn(
+    row2,
+    t("Start light week", "เริ่มสัปดาห์เบา"),
+    () =>
+      save((s) => {
+        s.deload = { start: date, end: shiftDay(date, 6) };
+      }),
+    true,
+  );
+  btn(row2, t("Not now", "ข้ามไปก่อน"), () =>
+    save((s) => {
+      s.deloadSkip = date;
+    }),
+  );
+}
 /** Progress page: every logged day, newest first; training days open their report. */
 let historyAll = false;
 function trainingHistory(parent) {
@@ -3034,6 +3137,7 @@ function weekPreview(parent) {
     standingSwaps(state, d),
     state.phase?.level || 0,
     activeProject(state).ref,
+    deloadActive(state.deload, d),
   );
   if (!plan.items.length) {
     msg(

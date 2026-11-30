@@ -47,7 +47,8 @@ const daysBetween = (a, b) =>
 
 /**
  * @param {{ date: string, plan: { day: string, items: any[] }, sets: any[], library: any[],
- *   bodyweight: number, level?: string, readiness: any, increment: number, minutes?: number }} o
+ *   bodyweight: number, level?: string, readiness: any, increment: number, minutes?: number,
+ *   deload?: boolean }} o
  */
 export function sessionReport(o) {
   const { date, plan, library, bodyweight } = o;
@@ -183,17 +184,20 @@ export function sessionReport(o) {
             ? "harder"
             : "on";
   const rirOk = rir === "on" || rir === "harder";
-  const grade = !complete
-    ? "C"
-    : !compared.length
-      ? "A"
-      : fast >= compared.length / 2 && counts.down === 0 && rirOk
-        ? "S"
-        : up >= compared.length / 2 && counts.down <= 1
-          ? "A"
-          : counts.down > compared.length / 2
-            ? "C"
-            : "B";
+  // A light week is not graded: lower effort by design says nothing about progress.
+  const grade = o.deload
+    ? "—"
+    : !complete
+      ? "C"
+      : !compared.length
+        ? "A"
+        : fast >= compared.length / 2 && counts.down === 0 && rirOk
+          ? "S"
+          : up >= compared.length / 2 && counts.down <= 1
+            ? "A"
+            : counts.down > compared.length / 2
+              ? "C"
+              : "B";
   return {
     date,
     day: plan.day,
@@ -212,6 +216,7 @@ export function sessionReport(o) {
     counts,
     prs: items.filter((i) => i.pr),
     baseline: !compared.length,
+    deload: Boolean(o.deload),
     grade,
   };
 }

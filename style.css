@@ -3893,3 +3893,31 @@ button.history-item:focus-visible {
 .warmup-step.done span {
   text-decoration: line-through;
 }
+
+/* Light week (deload) chip and suggestion */
+.light-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #9b8cff66;
+  background: #9b8cff1f;
+  color: #d6d0ff;
+  font-size: 14px;
+}
+.light-week.suggest {
+  display: block;
+  border-color: var(--blue);
+  background: #438cff14;
+  color: var(--ink);
+}
+.light-week.suggest p {
+  margin: 8px 0;
+}
+.light-week button {
+  margin: 0;
+}
