@@ -91,14 +91,24 @@ let collapsed = false,
   workoutTicker;
 // Workout clock survives page changes and reloads during a session (per device, per day).
 const WORKOUT_KEY = "self-leveling-workout";
-/** Today's date, except while a workout that started yesterday is still running
- * (started less than 6 hours ago and not finished): then the session keeps its date,
- * so sets after midnight stay in the same session. */
+/** Today's date, except while a workout that started yesterday is still running:
+ * started less than 6 hours ago, at least one set logged that day, and that day's
+ * training quest not yet claimed. Then the session keeps its date, so sets after
+ * midnight stay in the same session. A stale marker (quest done, or no sets) is cleared. */
 function liveDate() {
   const today = isoDay();
   try {
     const v = JSON.parse(localStorage.getItem(WORKOUT_KEY) || "null");
-    if (v && v.date < today && Date.now() - v.start < 6 * 3600e3) return v.date;
+    if (v && v.date < today) {
+      const running =
+        Date.now() - v.start < 6 * 3600e3 &&
+        state?.sets?.some((s) => s.date === v.date) &&
+        !state?.quests?.some(
+          (q) => q.date === v.date && q.kind === "training",
+        );
+      if (running) return v.date;
+      localStorage.removeItem(WORKOUT_KEY);
+    }
   } catch {
     /* storage unavailable: use today */
   }
@@ -3617,10 +3627,11 @@ document.getElementById("language").onclick = () =>
   });
 async function boot() {
   // Constants these read are defined below the module-level lets, so set them here.
-  date = liveDate();
   focusPick = readPick();
   try {
     state = await transact();
+    // liveDate() needs the records to tell a running session from a finished one.
+    date = liveDate();
     try {
       const response = await fetch("./local-profile.json");
       if (response.ok) defaults = await response.json();
