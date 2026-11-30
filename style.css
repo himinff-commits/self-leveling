@@ -3572,3 +3572,75 @@ body.focused .program-links {
 .macro-warn:empty {
   display: none;
 }
+
+/* Focus mode: exercise strip, preview actions, swap picker */
+.focus-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 0 10px;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.focus-strip::-webkit-scrollbar {
+  display: none;
+}
+.focus-strip button {
+  flex: none;
+  font: inherit;
+  font-size: 13px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.focus-strip button.done {
+  color: #3cc8a0;
+  border-color: #3cc8a066;
+}
+.focus-strip button.now {
+  color: var(--ink);
+  border-color: var(--blue);
+}
+.focus-strip button.viewing {
+  background: #438cff26;
+  box-shadow: 0 0 8px #438cff55;
+}
+.focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.swap-btn {
+  margin: 4px 0 8px;
+}
+.swap-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.swap-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--up);
+  color: var(--ink);
+}
+.swap-option span {
+  font-size: 13px;
+  color: var(--dim);
+}
+.swap-option:hover,
+.swap-option:focus-visible {
+  border-color: var(--blue);
+}

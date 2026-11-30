@@ -18,6 +18,7 @@ import {
   schedule,
   trainingDays,
   weekFor,
+  itemSetIds,
   readiness,
   session,
   progression,
@@ -78,6 +79,10 @@ const titles = {
 let collapsed = false,
   drawerOpen = false,
   focusMission = false,
+  /** Focus mode: base id of the exercise card being previewed (null = the active one). */
+  /** @type {string | null} */ focusView = null,
+  /** Focus mode: exercise the player chose to do next today ("Do this one now"). */
+  focusPick = { date: "", base: "" },
   workoutTicker;
 // Workout clock survives page changes and reloads during a session (per device, per day).
 const WORKOUT_KEY = "self-leveling-workout";
@@ -272,7 +277,9 @@ function saveError(err) {
   return t("Could not save: ", "บันทึกไม่ได้: ") + m;
 }
 /** In-app SYSTEM window that asks before a quest is marked done. */
-function systemConfirm(title, body, okLabel) {
+/** SYSTEM confirmation window. With `safe`, the highlighted, focused button is the
+ * one that keeps things as they are (`cancelLabel`), so a stray tap cannot confirm. */
+function systemConfirm(title, body, okLabel, safe = false, cancelLabel = "") {
   return new Promise((resolve) => {
     const back = el("div", document.body, undefined, "sys-modal");
     const win = el("div", back, undefined, "sys-window");
@@ -293,21 +300,26 @@ function systemConfirm(title, body, okLabel) {
       if (e.key === "Escape") done(false);
     };
     document.addEventListener("keydown", key);
-    const no = el("button", row2, t("Cancel", "ยกเลิก"));
+    const no = el(
+      "button",
+      row2,
+      cancelLabel || t("Cancel", "ยกเลิก"),
+      safe ? "primary" : "",
+    );
     no.type = "button";
     no.onclick = () => done(false);
     const yes = el(
       "button",
       row2,
       okLabel || t("I did it", "ทำแล้ว"),
-      "primary",
+      safe ? "" : "primary",
     );
     yes.type = "button";
     yes.onclick = () => done(true);
     back.onclick = (e) => {
       if (e.target === back) done(false);
     };
-    yes.focus();
+    (safe ? no : yes).focus();
   });
 }
 const XP_PER_LEVEL = 300;
@@ -958,6 +970,12 @@ function focusWorkout(plan, active, finished) {
     ).classList.add("finish-workout");
     return;
   }
+  const viewed = plan.items.find((i) => i.base === focusView) ?? active;
+  focusStrip(card, plan, active, viewed, finished);
+  if (viewed !== active) {
+    focusPreview(card, plan, viewed, finished);
+    return;
+  }
   const idx = plan.items.indexOf(active);
   const e = exercises.find((x) => x.id === active.id);
   const done = finished(active);
@@ -987,8 +1005,10 @@ function focusWorkout(plan, active, finished) {
       active.rir,
     "set-target",
   );
+  swapButton(card, plan, active);
   exerciseArt(card, e, t, { autoplay: true });
-  const todays = onDate("sets").filter((s) => s.exercise === e.id);
+  const ids = itemSetIds(plan, active, exercises);
+  const todays = onDate("sets").filter((s) => ids.has(s.exercise));
   const before = state.sets
     .filter((s) => s.exercise === e.id && s.date < date && !s.warmup)
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -1042,6 +1062,7 @@ function focusWorkout(plan, active, finished) {
           plan.items.every((i) => i === active || finished(i) >= i.count);
         restUntil =
           counts && !finishesPlan && !d.pain ? Date.now() + e.rest * 1000 : 0;
+        focusView = null;
         await record("sets", { ...d, exercise: e.id });
       },
       t("Save set", "บันทึกเซต"),
@@ -1094,6 +1115,219 @@ function focusWorkout(plan, active, finished) {
     );
   msg(card, state.lang === "th" ? e.executionTh : e.execution);
   if (onDate("sets").some((s) => !s.warmup)) endEarlyButton(card);
+}
+/** Focus mode: numbered strip of today's exercises (✓ = done). Tap a number, or swipe the
+ * card left/right, to preview any exercise without leaving the workout. */
+function focusStrip(card, plan, active, viewed, finished) {
+  const strip = el("div", card, undefined, "focus-strip");
+  strip.setAttribute("role", "tablist");
+  strip.setAttribute("aria-label", t("Today's exercises", "ท่าของวันนี้"));
+  for (const [n, item] of plan.items.entries()) {
+    const x = exercises.find((e) => e.id === item.id);
+    const done = finished(item) >= item.count;
+    const b = el(
+      "button",
+      strip,
+      (done ? "✓ " : "") +
+        (n + 1) +
+        (item === viewed || item === active ? " " + langName(x) : ""),
+    );
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(item === viewed));
+    b.setAttribute(
+      "aria-label",
+      n +
+        1 +
+        " " +
+        langName(x) +
+        (done ? " · " + t("done", "เล่นแล้ว") : "") +
+        (item === active ? " · " + t("now", "กำลังเล่น") : ""),
+    );
+    b.classList.toggle("done", done);
+    b.classList.toggle("now", item === active);
+    b.classList.toggle("viewing", item === viewed);
+    b.onclick = () => {
+      focusView = item === active ? null : item.base;
+      render();
+    };
+  }
+  strip.querySelector('[aria-selected="true"]')?.scrollIntoView({
+    block: "nearest",
+    inline: "center",
+  });
+  let x0 = 0,
+    y0 = 0;
+  card.addEventListener(
+    "touchstart",
+    (e) => {
+      x0 = e.touches[0].clientX;
+      y0 = e.touches[0].clientY;
+    },
+    { passive: true },
+  );
+  card.addEventListener("touchend", (e) => {
+    const target = /** @type {Element} */ (e.target);
+    if (target.closest("input, select, textarea, .exercise-art")) return;
+    const dx = e.changedTouches[0].clientX - x0,
+      dy = e.changedTouches[0].clientY - y0;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const i = plan.items.indexOf(viewed) + (dx < 0 ? 1 : -1);
+    const next = plan.items[i];
+    if (!next) return;
+    focusView = next === active ? null : next.base;
+    render();
+  });
+}
+/** Focus mode preview of another exercise: plan, art, swap, and "do this one now". */
+function focusPreview(card, plan, item, finished) {
+  const e = exercises.find((x) => x.id === item.id);
+  const done = finished(item);
+  const head = card.querySelector("h2, h3");
+  if (head)
+    head.textContent =
+      t("Exercise", "ท่าที่") +
+      " " +
+      (plan.items.indexOf(item) + 1) +
+      "/" +
+      plan.items.length +
+      " · " +
+      langName(e);
+  el(
+    "p",
+    card,
+    (done >= item.count
+      ? t("Done", "เล่นแล้ว")
+      : done
+        ? t("Started", "เล่นไปแล้ว") + " " + done + "/" + item.count
+        : t("Preview", "ดูล่วงหน้า")) +
+      " · " +
+      item.count +
+      " × " +
+      e.range.join("–") +
+      " " +
+      t("reps", "ครั้ง") +
+      " · RIR " +
+      item.rir +
+      " · " +
+      t("rest", "พัก") +
+      " " +
+      e.rest +
+      " s",
+    "set-target",
+  );
+  msg(
+    card,
+    t(e.primaryEn, e.primaryTh) + " · " + t(e.equipment, e.equipmentTh),
+  );
+  const row2 = el("div", card, undefined, "focus-actions");
+  if (done < item.count)
+    btn(
+      row2,
+      t("Do this one now", "เล่นท่านี้ก่อน"),
+      () => {
+        focusPick = { date, base: item.base };
+        focusView = null;
+        restUntil = 0;
+        render();
+      },
+      true,
+    );
+  swapButton(row2, plan, item);
+  btn(row2, t("Back to current", "กลับท่าปัจจุบัน"), () => {
+    focusView = null;
+    render();
+  });
+  exerciseArt(card, e, t);
+}
+/** "Swap machine": exercises that train the same muscles; today only, or every such day. */
+function swapButton(parent, plan, item) {
+  const base = exercises.find((x) => x.id === item.base);
+  const options = [
+    base,
+    ...base.substitutions.map((id) => exercises.find((x) => x.id === id)),
+  ].filter(
+    (x) =>
+      x &&
+      x.unit === "reps" &&
+      x.id !== item.id &&
+      !plan.items.some((o) => o !== item && o.id === x.id),
+  );
+  if (!options.length) return;
+  const b = btn(parent, "⇄ " + t("Swap machine", "เปลี่ยนเครื่อง"), () =>
+    swapPicker(plan, item, options),
+  );
+  b.classList.add("swap-btn");
+}
+function swapPicker(plan, item, options) {
+  const current = exercises.find((x) => x.id === item.id);
+  const back = el("div", document.body, undefined, "sys-modal");
+  const win = el("div", back, undefined, "sys-window swap-window");
+  win.setAttribute("role", "dialog");
+  win.setAttribute("aria-modal", "true");
+  el("small", win, "SYSTEM", "sys-tag");
+  const h = el("h2", win, t("Instead of ", "แทน ") + langName(current));
+  h.id = "swap-title";
+  win.setAttribute("aria-labelledby", "swap-title");
+  el(
+    "p",
+    win,
+    t("Same muscles: ", "ได้กล้ามเหมือนกัน: ") +
+      t(current.primaryEn, current.primaryTh) +
+      (current.secondaryEn
+        ? ", " + t(current.secondaryEn, current.secondaryTh)
+        : ""
+      ).replace(/,\s*/g, ", ") +
+      ". " +
+      t("Sets already logged still count.", "เซตที่เล่นไปแล้วยังนับต่อ"),
+    "muted",
+  );
+  const close = () => {
+    back.remove();
+    document.removeEventListener("keydown", key);
+  };
+  const key = (e) => {
+    if (e.key === "Escape") close();
+  };
+  document.addEventListener("keydown", key);
+  back.onclick = (e) => {
+    if (e.target === back) close();
+  };
+  const day = (state.profile?.week ?? schedule)[
+    (new Date(date + "T12:00:00").getDay() + 6) % 7
+  ];
+  const list = el("div", win, undefined, "swap-list");
+  const always = input(
+    win,
+    "swap-always",
+    t("Use it every ", "ใช้ท่านี้ทุกวัน") + t(...days[day]) + t(" day", ""),
+    "checkbox",
+  );
+  for (const [n, x] of options.entries()) {
+    const o = el("button", list, undefined, "swap-option");
+    o.type = "button";
+    el("b", o, n + 1 + " · " + langName(x));
+    el("span", o, t(x.equipment, x.equipmentTh));
+    o.onclick = async () => {
+      const keep = /** @type {HTMLInputElement} */ (always).checked;
+      close();
+      focusView = null;
+      await save((s) => {
+        s.swaps ??= {};
+        s.swaps[date] ??= {};
+        s.swaps[date][item.base] = x.id;
+        if (keep) {
+          s.programSwaps ??= {};
+          s.programSwaps[day] ??= {};
+          if (x.id === item.base) delete s.programSwaps[day][item.base];
+          else s.programSwaps[day][item.base] = x.id;
+        }
+      }).catch((e) => {
+        notice.textContent = e.message;
+      });
+    };
+  }
+  /** @type {HTMLElement | null} */ (list.querySelector("button"))?.focus();
 }
 function training() {
   const { r, plan } = context();
@@ -1186,12 +1420,25 @@ function training() {
         s.bwLifts = !s.bwLifts;
       }),
   ).setAttribute("aria-pressed", String(Boolean(state.bwLifts)));
+  // Sets count toward an item even when logged before a mid-exercise swap.
+  const counted = new Map(
+    plan.items.map((i) => [i, itemSetIds(plan, i, exercises)]),
+  );
   const finished = (i) =>
     onDate("sets").filter(
-      (s) => s.exercise === i.id && !s.warmup && s.technique && !s.pain,
+      (s) =>
+        counted.get(i)?.has(s.exercise) && !s.warmup && s.technique && !s.pain,
     ).length;
+  const picked =
+    focusPick.date === date
+      ? plan.items.find(
+          (i) => i.base === focusPick.base && finished(i) < i.count,
+        )
+      : undefined;
   const active =
-    plan.items.find((i) => finished(i) < i.count) || plan.items.at(-1);
+    picked ||
+    plan.items.find((i) => finished(i) < i.count) ||
+    plan.items.at(-1);
   if (active) {
     const total = plan.items.reduce((a, i) => a + i.count, 0);
     const completed = plan.items.reduce(
@@ -1205,8 +1452,23 @@ function training() {
       focusMission
         ? t("Exit focus mode", "ออกจากโหมดฝึก")
         : t("Start mission", "เริ่มภารกิจ"),
-      () => {
+      async () => {
+        if (
+          focusMission &&
+          !(await systemConfirm(
+            t("Leave focus mode?", "ออกจากโหมดฝึก?"),
+            t(
+              "Logged sets are kept. You can come back and continue.",
+              "เซตที่บันทึกแล้วยังอยู่ กลับเข้ามาเล่นต่อได้",
+            ),
+            t("Leave", "ออก"),
+            true,
+            t("Keep training", "เล่นต่อ"),
+          ))
+        )
+          return;
         focusMission = !focusMission;
+        focusView = null;
         if (focusMission && !workoutStart()) setWorkoutStart(Date.now());
         render();
         if (focusMission)
@@ -1266,7 +1528,6 @@ function training() {
         options.map((x) => [x.id, langName(x)]),
         item.id,
       );
-      pick.disabled = onDate("sets").length > 0;
       pick.onchange = () =>
         save((s) => {
           s.swaps ??= {};
@@ -1425,7 +1686,11 @@ function training() {
       plan.items.every(
         (i) =>
           logged.filter(
-            (s) => s.exercise === i.id && !s.warmup && !s.pain && s.technique,
+            (s) =>
+              itemSetIds(plan, i, exercises).has(s.exercise) &&
+              !s.warmup &&
+              !s.pain &&
+              s.technique,
           ).length >= i.count,
       ));
   if (pain) el("p", main, t(...reasons.stop), "danger");

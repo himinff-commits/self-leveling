@@ -340,6 +340,27 @@ export function session(
   plan.minutes = plan.items.length ? Math.ceil(used / 60) : 0;
   return plan;
 }
+/** Exercise ids whose sets count toward a plan item: the lift it shows now, its base lift
+ * and the base's substitutions, so sets logged before a mid-exercise swap still count.
+ * Ids that belong to another item of the same plan are left out, and when two items share a
+ * substitution, only the earlier item counts it. */
+export function itemSetIds(plan, item, library) {
+  const base = library.find((e) => e.id === item.base);
+  const others = plan.items.filter((i) => i !== item);
+  const owned = new Set(others.flatMap((i) => [i.id, i.base]));
+  const earlier = new Set(
+    plan.items
+      .slice(0, plan.items.indexOf(item))
+      .flatMap(
+        (i) => library.find((e) => e.id === i.base)?.substitutions ?? [],
+      ),
+  );
+  return new Set(
+    [item.id, item.base, ...(base?.substitutions ?? [])].filter(
+      (id) => id === item.id || (!owned.has(id) && !earlier.has(id)),
+    ),
+  );
+}
 /** Double progression: add load once every working set reaches the top of the rep range at
  * (or above) the prescribed reps in reserve. targetRir defaults to 3 (the phase-0 prescription);
  * later phases prescribe 2, so requiring 3 there would block progress at the planned effort. */
