@@ -87,6 +87,19 @@ let collapsed = false,
   workoutTicker;
 // Workout clock survives page changes and reloads during a session (per device, per day).
 const WORKOUT_KEY = "self-leveling-workout";
+/** Today's date, except while a workout that started yesterday is still running
+ * (started less than 6 hours ago and not finished): then the session keeps its date,
+ * so sets after midnight stay in the same session. */
+function liveDate() {
+  const today = isoDay();
+  try {
+    const v = JSON.parse(localStorage.getItem(WORKOUT_KEY) || "null");
+    if (v && v.date < today && Date.now() - v.start < 6 * 3600e3) return v.date;
+  } catch {
+    /* storage unavailable: use today */
+  }
+  return today;
+}
 function workoutStart() {
   try {
     const v = JSON.parse(localStorage.getItem(WORKOUT_KEY) || "null");
@@ -602,6 +615,142 @@ function uiContext() {
     save,
   };
 }
+const BACKUP_KEY = "self-leveling-backup";
+const PICK_KEY = "self-leveling-pick";
+const SOUND_KEY = "self-leveling-rest-sound";
+const restSound = () => {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+/** @type {AudioContext | null} */
+let audio = null;
+/** iPhone only plays sound from an audio context unlocked by a tap: call on Save set. */
+function unlockAudio() {
+  if (!restSound()) return;
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === "suspended") audio.resume();
+  } catch {
+    audio = null;
+  }
+}
+/** Three short beeps when rest ends (iPhone does not vibrate for web apps). */
+function restBeep() {
+  if (!restSound() || !audio) return;
+  const t0 = audio.currentTime;
+  for (const k of [0, 0.25, 0.5]) {
+    const osc = audio.createOscillator(),
+      gain = audio.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.0001, t0 + k);
+    gain.gain.exponentialRampToValueAtTime(0.4, t0 + k + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + k + 0.18);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t0 + k);
+    osc.stop(t0 + k + 0.2);
+  }
+}
+/** Keep the screen on during focus mode so the rest timer stays visible. */
+/** @type {any} */
+let wakeLock = null;
+async function syncWakeLock() {
+  const want =
+    page === "training" && focusMission && !document.hidden && state.profile;
+  try {
+    if (want && !wakeLock && "wakeLock" in navigator) {
+      wakeLock = await /** @type {any} */ (navigator).wakeLock.request(
+        "screen",
+      );
+      wakeLock.addEventListener?.("release", () => {
+        wakeLock = null;
+      });
+    } else if (!want && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    wakeLock = null;
+  }
+}
+function readPick() {
+  try {
+    return (
+      JSON.parse(localStorage.getItem(PICK_KEY) || "null") ?? {
+        date: "",
+        base: "",
+      }
+    );
+  } catch {
+    return { date: "", base: "" };
+  }
+}
+const lastBackup = () => {
+  try {
+    return localStorage.getItem(BACKUP_KEY) || "";
+  } catch {
+    return "";
+  }
+};
+/** Save a JSON backup. On iPhone the share sheet offers "Save to Files"; elsewhere it
+ * downloads. Records the date so the reminder can count days since the last one. */
+async function exportBackup() {
+  const name = "self-leveling-" + date + ".backup.json";
+  const blob = new Blob([JSON.stringify(state, null, 2)], {
+    type: "application/json",
+  });
+  const file = new File([blob], name, { type: "application/json" });
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: name });
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+  } catch (e) {
+    if (/** @type {Error} */ (e)?.name === "AbortError") return; // share cancelled
+    throw e;
+  }
+  try {
+    localStorage.setItem(BACKUP_KEY, isoDay());
+  } catch {
+    /* ignore */
+  }
+  render();
+}
+/** Reminder when there are records and no backup in the last 7 days. */
+function backupReminder() {
+  if (!state.profile || !(state.sets.length || state.quests.length)) return;
+  const last = lastBackup();
+  const days = last ? daysBetween(isoDay(), last) : Infinity;
+  if (days < 7) return;
+  const b = el("div", main, undefined, "backup-bar");
+  el(
+    "span",
+    b,
+    last
+      ? t(
+          "Last backup " +
+            days +
+            " days ago. Your records live only on this phone.",
+          "สำรองข้อมูลล่าสุด " + days + " วันก่อน ข้อมูลอยู่ในเครื่องนี้เท่านั้น",
+        )
+      : t(
+          "No backup yet. Your records live only on this phone.",
+          "ยังไม่เคยสำรองข้อมูล ข้อมูลอยู่ในเครื่องนี้เท่านั้น",
+        ),
+  );
+  btn(b, t("Back up now", "สำรองตอนนี้"), exportBackup, true);
+}
+const daysBetween = (a, b) =>
+  Math.round(
+    (Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5,
+  );
 function render() {
   clearInterval(ticker);
   clearInterval(workoutTicker);
@@ -614,6 +763,7 @@ function render() {
     "focused",
     page === "training" && focusMission,
   );
+  syncWakeLock();
   const by = (id) => document.getElementById(id);
   renderOnboarding({
     state,
@@ -706,6 +856,7 @@ function render() {
   const group = el("div", head);
   el("h1", group, t(...titles[page]));
   if (page === "home") el("small", head, "BECOME YOUR STRONGEST SELF", "motto");
+  if (["home", "training"].includes(page) && !focusMission) backupReminder();
   if (
     !state.profile &&
     !["settings", "science", "library", "home"].includes(page)
@@ -1274,6 +1425,7 @@ function focusWorkout(plan, active, finished) {
         clearInterval(restTicker);
         restUntil = 0;
         navigator.vibrate?.(200);
+        restBeep();
         render();
         return;
       }
@@ -1306,6 +1458,7 @@ function focusWorkout(plan, active, finished) {
       card,
       t("Log this set", "บันทึกเซตนี้"),
       async (d) => {
+        unlockAudio();
         const counts = !d.warmup && !d.pain && d.technique;
         const finishesPlan =
           counts &&
@@ -1336,8 +1489,9 @@ function focusWorkout(plan, active, finished) {
         ),
       );
     load.inputMode = "decimal";
-    n(g, "reps", "Reps", "จำนวนครั้ง", "", 1, 100).step = 1;
-    n(
+    const reps = n(g, "reps", "Reps", "จำนวนครั้ง", "", 1, 100);
+    reps.step = 1;
+    const rirInput = n(
       g,
       "rir",
       "Reps left in the tank (RIR)",
@@ -1346,6 +1500,28 @@ function focusWorkout(plan, active, finished) {
       0,
       10,
     );
+    // One tap fills the fields from the previous set of this exercise; Save still confirms.
+    const lastSet = todays.filter((s) => !s.warmup).at(-1);
+    if (lastSet) {
+      const same = btn(
+        g,
+        "↻ " +
+          t("Same as last set", "เหมือนเซตที่แล้ว") +
+          " · " +
+          t(...loadText(lastSet.exercise, lastSet.load)) +
+          " × " +
+          lastSet.reps,
+        () => {
+          load.value = String(lastSet.load);
+          reps.value = String(lastSet.reps);
+          if (Number.isFinite(lastSet.rir))
+            rirInput.value = String(lastSet.rir);
+          reps.focus();
+        },
+      );
+      same.classList.add("same-set");
+      g.insertBefore(same, load.closest("label"));
+    }
     const more = el("details", g);
     el("summary", more, t("Warm-up, pain or technique", "วอร์มอัป ปวด หรือท่าไม่ดี"));
     for (const [k, en, th] of [
@@ -1478,6 +1654,11 @@ function focusPreview(card, plan, item, finished) {
       t("Do this one now", "เล่นท่านี้ก่อน"),
       () => {
         focusPick = { date, base: item.base };
+        try {
+          localStorage.setItem(PICK_KEY, JSON.stringify(focusPick));
+        } catch {
+          /* ignore */
+        }
         focusView = null;
         restUntil = 0;
         render();
@@ -3147,6 +3328,20 @@ function settings() {
   );
   if (state.profile) weekEditor(main);
   const effect = box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ"));
+  const sound = input(
+    effect,
+    "rest-sound",
+    t("Beep when rest ends", "ส่งเสียงเมื่อพักครบ"),
+    "checkbox",
+    restSound(),
+  );
+  sound.onchange = () => {
+    try {
+      localStorage.setItem(SOUND_KEY, sound.checked ? "on" : "off");
+    } catch {
+      /* ignore */
+    }
+  };
   const toggle = input(
     effect,
     "effects",
@@ -3217,16 +3412,13 @@ function settings() {
   pick.onchange = editWeights;
   editWeights();
   const data = box(main, t("Local data", "ข้อมูลในเครื่อง"));
-  btn(data, t("Export backup", "ส่งออกข้อมูล"), () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], {
-        type: "application/json",
-      }),
-      a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "toji-" + date + ".backup.json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
+  btn(data, t("Export backup", "ส่งออกข้อมูล"), exportBackup);
+  msg(
+    data,
+    lastBackup()
+      ? t("Last backup: ", "สำรองล่าสุด: ") + dayLabel(lastBackup())
+      : t("No backup yet.", "ยังไม่เคยสำรองข้อมูล"),
+  );
   const file = input(
     data,
     "backup",
@@ -3262,6 +3454,9 @@ document.getElementById("language").onclick = () =>
     notice.textContent = e.message;
   });
 async function boot() {
+  // Constants these read are defined below the module-level lets, so set them here.
+  date = liveDate();
+  focusPick = readPick();
   try {
     state = await transact();
     try {
@@ -3319,8 +3514,9 @@ document.addEventListener("visibilitychange", () => {
   if (navigator.onLine) swReg?.update().catch(() => {});
 });
 document.addEventListener("visibilitychange", async () => {
-  if (!document.hidden && date !== isoDay()) {
-    date = isoDay();
+  syncWakeLock();
+  if (!document.hidden && date !== liveDate()) {
+    date = liveDate();
     state = await transact();
     render();
   }

@@ -3832,3 +3832,27 @@ button.history-item:focus-visible {
   color: #7fe6c4;
   font-weight: 600;
 }
+
+/* Backup reminder and quick "same as last set" */
+.backup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #ffc86466;
+  background: #ffc8641a;
+  color: #ffe0a3;
+  font-size: 14px;
+}
+.backup-bar button {
+  margin: 0;
+}
+.same-set {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0 0 4px;
+}
