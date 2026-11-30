@@ -1101,7 +1101,17 @@ function showReport(d = date) {
   tile(
     t("Average RIR", "RIR เฉลี่ย"),
     rep.avgRir === null ? "—" : String(Math.round(rep.avgRir * 10) / 10),
-    t("target ", "เป้า ") + rep.targetRir + (rep.rirOk ? " ✓" : " ⚠"),
+    t("target ", "เป้า ") +
+      rep.targetRir +
+      " · " +
+      {
+        on: t("on plan ✓", "ตามแผน ✓"),
+        harder: t("harder than plan", "หนักกว่าแผน"),
+        easy: t("lighter than plan ⚠", "เบากว่าแผน ⚠"),
+        failure:
+          rep.failureSets +
+          t(" sets to failure on big lifts ⚠", " เซตจนหมดแรงในท่าใหญ่ ⚠"),
+      }[rep.rir],
     rep.rirOk ? "" : "down",
   );
   for (const p of rep.prs)

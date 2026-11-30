@@ -12,6 +12,15 @@ export const WEEKLY_GAIN = {
   experienced: 0.005,
 };
 
+/** Heavy free-weight lifts where repeated sets to failure add injury risk and fatigue. */
+const FAILURE_RISK = new Set([
+  "squat",
+  "hack-squat",
+  "deadlift",
+  "romanian-deadlift",
+  "bench-press",
+  "overhead-press",
+]);
 const working = (s) => !s.warmup && s.technique && !s.pain;
 /** Epley estimated 1RM; pull-ups and dips add body weight to the logged extra load. */
 const e1rm = (s, bodyweight) =>
@@ -157,7 +166,23 @@ export function sessionReport(o) {
   const complete = planned > 0 && done >= planned;
   const fast = compared.filter((i) => i.status === "fast").length;
   const up = counts.up;
-  const rirOk = avgRir === null || Math.abs(avgRir - targetRir) <= 1;
+  // Stopping closer to failure than planned is fine for growth (Robinson 2024; Refalo
+  // 2023, 2024), so "harder" is not a problem. Flag only sets that were much too easy,
+  // or two or more sets taken to failure (RIR 0) on heavy free-weight lifts.
+  const failureSets = todays.filter(
+    (s) => s.rir === 0 && FAILURE_RISK.has(s.exercise),
+  ).length;
+  const rir =
+    avgRir === null
+      ? "on"
+      : failureSets >= 2
+        ? "failure"
+        : avgRir > targetRir + 1.5
+          ? "easy"
+          : avgRir < targetRir - 1
+            ? "harder"
+            : "on";
+  const rirOk = rir === "on" || rir === "harder";
   const grade = !complete
     ? "C"
     : !compared.length
@@ -181,6 +206,8 @@ export function sessionReport(o) {
     avgRir,
     targetRir,
     rirOk,
+    rir,
+    failureSets,
     items,
     counts,
     prs: items.filter((i) => i.pr),

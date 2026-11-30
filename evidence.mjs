@@ -56,6 +56,46 @@ export const references = [
     rules: ["training.rir"],
   },
   {
+    id: "refalo-2023",
+    doi: "10.1007/s40279-022-01784-y",
+    url: "https://doi.org/10.1007/s40279-022-01784-y",
+    title:
+      "Influence of Resistance Training Proximity-to-Failure on Skeletal Muscle Hypertrophy: A Systematic Review with Meta-analysis",
+    year: 2023,
+    authors: "Refalo MC, Helms ER, Trexler ET, Hamilton DL, Fyfe JJ",
+    studyDesign: "Systematic review and meta-analysis",
+    population:
+      "15 studies of healthy adults comparing failure and non-failure training.",
+    finding:
+      "Training to set failure gave only a trivial hypertrophy advantage overall, and no advantage when momentary muscular failure was compared with non-failure training.",
+    limitation:
+      "Definitions of failure varied between studies, and non-failure conditions rarely recorded RIR.",
+    confidence: "Moderate",
+    applicability:
+      "Do not require training to failure; finishing closer to failure than planned is not penalised.",
+    rules: ["training.rir"],
+  },
+  {
+    id: "refalo-2024",
+    doi: "10.1080/02640414.2024.2321021",
+    url: "https://doi.org/10.1080/02640414.2024.2321021",
+    title:
+      "Similar muscle hypertrophy following eight weeks of resistance training to momentary muscular failure or with repetitions-in-reserve in resistance-trained individuals",
+    year: 2024,
+    authors: "Refalo MC, Helms ER, Robinson ZP, Hamilton DL, Fyfe JJ",
+    studyDesign: "Randomised within-participant trial",
+    population:
+      "Resistance-trained adults, quadriceps hypertrophy over eight weeks.",
+    finding:
+      "Stopping sets at 1–2 RIR produced quadriceps growth similar to training to momentary muscular failure.",
+    limitation:
+      "One muscle group and eight weeks; results may depend on exercise selection and order.",
+    confidence: "Moderate",
+    applicability:
+      "Treat 1–2 RIR as close enough to failure; warn only about repeated failure sets on heavy free-weight lifts.",
+    rules: ["training.rir"],
+  },
+  {
     id: "currier-2023",
     doi: "10.1136/bjsports-2023-106807",
     url: "https://doi.org/10.1136/bjsports-2023-106807",
