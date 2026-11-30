@@ -340,6 +340,47 @@ export function session(
   plan.minutes = plan.items.length ? Math.ceil(used / 60) : 0;
   return plan;
 }
+/** Movement patterns that load several joints heavily; they get a two-step warm-up. */
+const COMPOUND = new Set([
+  "Chest press",
+  "Vertical press",
+  "Vertical pull",
+  "Horizontal pull",
+  "Squat",
+  "Knee and hip extension",
+  "Hip hinge",
+]);
+/** Warm-up sets before the first working set (Ribeiro et al. 2020: 40 % and 80 % of the
+ * training load). Compounds: 40 % × 6, then 80 % × 3 (fewer reps than the study so the
+ * warm-up does not tire the working sets). Isolation: one set at 50 % × 8. Loads are
+ * rounded to the player's increment; steps that round to zero or to the working load
+ * are dropped. No working load yet → no numbers. */
+export function warmupSets(workLoad, exercise, increment = 2.5) {
+  if (!(workLoad > 0) || !exercise) return [];
+  const step = increment > 0 ? increment : 2.5;
+  const round = (x) => Math.round(x / step) * step;
+  const plan = COMPOUND.has(exercise.pattern)
+    ? [
+        [0.4, 6],
+        [0.8, 3],
+      ]
+    : [[0.5, 8]];
+  return plan
+    .map(([k, reps]) => ({ load: round(workLoad * k), reps }))
+    .filter((w) => w.load > 0 && w.load < workLoad);
+}
+/** Base ids of plan items that get a warm-up: the first exercise for each primary muscle. */
+export function warmupItems(plan, library) {
+  const seen = new Set(),
+    out = new Set();
+  for (const item of plan.items) {
+    const primary = library.find((e) => e.id === item.id)?.primary;
+    if (!primary || seen.has(primary)) continue;
+    seen.add(primary);
+    out.add(item.base);
+  }
+  return out;
+}
 /** Exercise ids whose sets count toward a plan item: the lift it shows now, its base lift
  * and the base's substitutions, so sets logged before a mid-exercise swap still count.
  * Ids that belong to another item of the same plan are left out, and when two items share a

@@ -3856,3 +3856,40 @@ button.history-item:focus-visible {
   justify-self: start;
   margin: 0 0 4px;
 }
+
+/* Warm-up checklist (focus mode) */
+.warmup {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.warmup small {
+  color: var(--dim);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.warmup-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--line);
+  color: var(--ink);
+  cursor: pointer;
+}
+.warmup-step input {
+  width: 22px;
+  height: 22px;
+  accent-color: #3cc8a0;
+}
+.warmup-step.done {
+  border-style: solid;
+  border-color: #3cc8a066;
+  color: var(--dim);
+}
+.warmup-step.done span {
+  text-decoration: line-through;
+}

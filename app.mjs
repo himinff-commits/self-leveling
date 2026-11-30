@@ -20,6 +20,8 @@ import {
   trainingDays,
   weekFor,
   itemSetIds,
+  warmupSets,
+  warmupItems,
   readiness,
   session,
   progression,
@@ -1408,6 +1410,8 @@ function focusWorkout(plan, active, finished) {
     "set-target",
   );
   swapButton(card, plan, active);
+  if (done === 0 && warmupItems(plan, exercises).has(active.base))
+    warmupChecklist(card, active, e);
   exerciseArt(card, e, t, { autoplay: true });
   const ids = itemSetIds(plan, active, exercises);
   const todays = onDate("sets").filter((s) => ids.has(s.exercise));
@@ -1671,6 +1675,60 @@ function focusPreview(card, plan, item, finished) {
     render();
   });
   exerciseArt(card, e, t);
+}
+const WARMUP_KEY = "self-leveling-warmup";
+/** Warm-up checklist (option A) before the first working set of the first exercise for
+ * each muscle. Ticks are remembered for the day; warm-ups are not counted as sets. */
+function warmupChecklist(card, item, e) {
+  const last = state.sets
+    .filter((s) => s.exercise === e.id && s.date < date && !s.warmup)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const steps = bodyweightIds.has(e.id)
+    ? [t("1 set × 5 without added weight", "1 เซต × 5 ครั้ง ไม่ถ่วงน้ำหนัก")]
+    : warmupSets(last?.load, e, state.profile.increment).map(
+        (w) => w.load + " kg × " + w.reps,
+      );
+  if (!steps.length)
+    steps.push(
+      t(
+        "Light weight × 8–10 to learn the movement, then build up",
+        "น้ำหนักเบา × 8–10 ครั้ง เพื่อลองท่า แล้วค่อยเพิ่ม",
+      ),
+    );
+  let saved = { date: "", done: {} };
+  try {
+    saved = JSON.parse(localStorage.getItem(WARMUP_KEY) || "null") ?? saved;
+  } catch {
+    /* ignore */
+  }
+  if (saved.date !== date) saved = { date, done: {} };
+  const ticks = new Set(saved.done[item.base] ?? []);
+  const box2 = el("div", card, undefined, "warmup");
+  el(
+    "small",
+    box2,
+    t("Warm up first (not counted as sets)", "วอร์มอัปก่อน (ไม่นับเป็นเซต)"),
+  );
+  for (const [i, text] of steps.entries()) {
+    const row2 = el("label", box2, undefined, "warmup-step");
+    el("span", row2, i + 1 + " · " + text);
+    const c = el("input", row2);
+    c.type = "checkbox";
+    c.checked = ticks.has(i);
+    c.setAttribute("aria-label", t("Warm-up done: ", "วอร์มอัปเสร็จ: ") + text);
+    c.onchange = () => {
+      if (c.checked) ticks.add(i);
+      else ticks.delete(i);
+      saved.done[item.base] = [...ticks];
+      row2.classList.toggle("done", c.checked);
+      try {
+        localStorage.setItem(WARMUP_KEY, JSON.stringify(saved));
+      } catch {
+        /* ignore */
+      }
+    };
+    row2.classList.toggle("done", c.checked);
+  }
 }
 /** "Swap machine": exercises that train the same muscles; today only, or every such day. */
 function swapButton(parent, plan, item) {

@@ -96,6 +96,27 @@ export const references = [
     rules: ["training.rir"],
   },
   {
+    id: "ribeiro-2020",
+    doi: "10.3390/ijerph17186882",
+    url: "https://doi.org/10.3390/ijerph17186882",
+    title:
+      "The Role of Specific Warm-up during Bench Press and Squat Exercises: A Novel Approach",
+    year: 2020,
+    authors:
+      "Ribeiro B, Pereira A, Neves PP, Sousa AC, Ferraz R, Marques MC, Marinho DA, Neiva HP",
+    studyDesign: "Randomised crossover trial",
+    population:
+      "Forty resistance-trained men performing bench press and squat at 80 % 1RM.",
+    finding:
+      "Specific warm-ups with sets at 40 % and 80 % of the training load improved force output; a few light repetitions alone were not enough.",
+    limitation:
+      "Acute performance in two lifts; long-term training effects were not measured.",
+    confidence: "Limited",
+    applicability:
+      "Suggest 40 % × 6 and 80 % × 3 before the first compound lift for each muscle, one light set before isolation work.",
+    rules: ["training.warmup"],
+  },
+  {
     id: "currier-2023",
     doi: "10.1136/bjsports-2023-106807",
     url: "https://doi.org/10.1136/bjsports-2023-106807",
