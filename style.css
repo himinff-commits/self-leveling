@@ -4128,23 +4128,64 @@ button.history-item:focus-visible {
   border-color: transparent;
   color: var(--dim);
 }
-.missed-days {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.missed-actions .missed-days button {
-  flex: 1 1 0;
-  width: auto;
-  min-width: 64px;
-  margin: 0;
-}
-.missed-actions > small.muted {
-  display: block;
-  margin-top: 6px;
-  font-size: 12px;
-}
 .shield-chip.lit {
   color: #8fc8ff;
   border-color: #2f5f8f;
+}
+.day-options {
+  display: grid;
+  gap: 6px;
+}
+.missed-actions .day-options .day-option,
+.day-options .day-option {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: 500;
+}
+.day-option small {
+  color: var(--dim);
+  font-weight: 400;
+  font-size: 13px;
+}
+.day-option small.warn {
+  color: #ffb259;
+}
+.workout-clock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0;
+}
+.workout-clock-row .workout-clock {
+  margin: 0;
+}
+.workout-clock-row button {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+}
+.workout-clock-row button .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.workout-clock-row.paused .workout-clock {
+  color: var(--dim);
+}
+button.not-today {
+  background: none;
+  border-color: #ffb25966;
+  color: #ffcf99;
+}
+.missed-card.postpone {
+  margin-top: 12px;
+}
+.missed-actions > small.muted {
+  margin-top: 4px;
 }

@@ -36,6 +36,7 @@ import {
   shiftWeek,
   swapDays,
   missedQuest,
+  postponeToday,
   weekWarnings,
   regionOf,
   itemRange,
@@ -125,21 +126,56 @@ function liveDate() {
   }
   return today;
 }
-function workoutStart() {
+/** Today's workout clock: { date, start, paused (ms paused so far), pausedAt (while paused) }. */
+function workoutClock() {
   try {
     const v = JSON.parse(localStorage.getItem(WORKOUT_KEY) || "null");
-    return v && v.date === date ? v.start : null;
+    return v && v.date === date ? v : null;
   } catch {
     return null;
   }
 }
-function setWorkoutStart(start) {
+function workoutStart() {
+  return workoutClock()?.start ?? null;
+}
+/** Active workout time: wall time since start minus pauses (frozen while paused). */
+function workoutMs(v = workoutClock()) {
+  return v ? (v.pausedAt ?? Date.now()) - v.start - (v.paused ?? 0) : 0;
+}
+function writeClock(v) {
   try {
-    if (start === null) localStorage.removeItem(WORKOUT_KEY);
-    else localStorage.setItem(WORKOUT_KEY, JSON.stringify({ date, start }));
+    if (!v) localStorage.removeItem(WORKOUT_KEY);
+    else localStorage.setItem(WORKOUT_KEY, JSON.stringify(v));
   } catch {
     /* storage unavailable: the clock just restarts */
   }
+}
+function setWorkoutStart(start) {
+  writeClock(start === null ? null : { date, start });
+}
+/** Rest countdown left when the workout was paused, restored on resume. */
+let pausedRest = 0;
+function pauseWorkout() {
+  const v = workoutClock();
+  if (!v || v.pausedAt) return;
+  if (restUntil > Date.now()) {
+    pausedRest = restUntil - Date.now();
+    restUntil = 0;
+  }
+  writeClock({ ...v, pausedAt: Date.now() });
+}
+/** `restoreRest`: bring back a rest countdown cut by the pause (not when a new set has
+ * just started its own rest). */
+function resumeWorkout(restoreRest = true) {
+  const v = workoutClock();
+  if (!v?.pausedAt) return;
+  writeClock({
+    date: v.date,
+    start: v.start,
+    paused: (v.paused ?? 0) + Date.now() - v.pausedAt,
+  });
+  if (pausedRest && restoreRest) restUntil = Date.now() + pausedRest;
+  pausedRest = 0;
 }
 const elapsed = (ms) => {
   const sec = Math.max(0, Math.floor(ms / 1000)),
@@ -210,6 +246,7 @@ function go(v) {
   page = v;
   previewDay = null;
   missPick = false;
+  postponeOpen = false;
   drawerOpen = false;
   focusMission = false;
   window.scrollTo(0, 0);
@@ -514,6 +551,8 @@ async function save(fn) {
   }
 }
 function record(key, data, unique = false) {
+  // Logging a set means the workout is going again.
+  if (key === "sets") resumeWorkout(false);
   const item = { ...data, id: crypto.randomUUID(), date };
   const beforePR = key === "sets" ? records(state, date)[0]?.id : null;
 
@@ -1162,7 +1201,7 @@ async function finishWorkout(complete) {
     return;
   const started = workoutStart();
   const minutes = started
-    ? Math.min(600, Math.round((Date.now() - started) / 60000))
+    ? Math.min(600, Math.round(workoutMs() / 60000))
     : undefined;
   focusMission = false;
   restUntil = 0;
@@ -2333,16 +2372,41 @@ function training() {
     "One missed training day a week keeps your streak. Rest and recovery days count by themselves.",
     "พลาดวันฝึกได้ 1 วันต่อสัปดาห์โดยสตรีคไม่ดับ วันพักและวันฟื้นตัวนับให้เอง",
   );
-  const started = workoutStart();
-  if (started && !doneToday && plan.items.length) {
-    const clockLine = el("p", b, "", "workout-clock");
+  const clock = workoutClock();
+  if (clock && !doneToday && plan.items.length) {
+    const line = el("div", b, undefined, "workout-clock-row");
+    const clockLine = el("p", line, "", "workout-clock");
     clockLine.setAttribute("role", "timer");
-    const tick = () => {
+    if (clock.pausedAt) {
+      line.classList.add("paused");
       clockLine.textContent =
-        t("Workout time", "เวลาฝึก") + " " + elapsed(Date.now() - started);
-    };
-    tick();
-    workoutTicker = setInterval(tick, 1000);
+        t("Workout time", "เวลาฝึก") +
+        " " +
+        elapsed(workoutMs(clock)) +
+        t(" · paused", " · หยุดอยู่");
+      const go2 = btn(
+        line,
+        t("Resume", "เล่นต่อ"),
+        () => {
+          resumeWorkout();
+          render();
+        },
+        true,
+      );
+      icon(go2, "play");
+    } else {
+      const tick = () => {
+        clockLine.textContent =
+          t("Workout time", "เวลาฝึก") + " " + elapsed(workoutMs());
+      };
+      tick();
+      workoutTicker = setInterval(tick, 1000);
+      const hold = btn(line, t("Pause", "พัก"), () => {
+        pauseWorkout();
+        render();
+      });
+      icon(hold, "pause");
+    }
   }
   const project = activeProject(state);
   const focus = projectPrograms[project.ref]?.focus;
@@ -2425,29 +2489,41 @@ function training() {
         (training ? " · " + t("View report", "ดูสรุป") : ""),
     );
   } else if (active) {
+    const worked = onDate("sets").some((x) => !x.warmup);
     btn(
       b,
       focusMission
         ? t("Exit focus mode", "ออกจากโหมดฝึก")
-        : t("Start mission", "เริ่มภารกิจ"),
+        : workoutStart()
+          ? t("Resume mission", "เล่นภารกิจต่อ")
+          : t("Start mission", "เริ่มภารกิจ"),
       async () => {
         if (
           focusMission &&
           !(await systemConfirm(
             t("Leave focus mode?", "ออกจากโหมดฝึก?"),
-            t(
-              "Logged sets are kept. You can come back and continue.",
-              "เซตที่บันทึกแล้วยังอยู่ กลับเข้ามาเล่นต่อได้",
-            ),
+            worked
+              ? t(
+                  "Logged sets are kept and the workout clock pauses. Come back with Resume mission.",
+                  "เซตที่บันทึกแล้วยังอยู่ และเวลาฝึกจะหยุดไว้ กลับมากด เล่นภารกิจต่อ ได้",
+                )
+              : t(
+                  "No sets logged yet, so the workout clock resets.",
+                  "ยังไม่ได้บันทึกเซต นาฬิกาจะรีเซ็ต",
+                ),
             t("Leave", "ออก"),
             true,
             t("Keep training", "เล่นต่อ"),
           ))
         )
           return;
+        if (focusMission) {
+          if (worked) pauseWorkout();
+          else setWorkoutStart(null);
+        } else if (workoutStart()) resumeWorkout();
+        else setWorkoutStart(Date.now());
         focusMission = !focusMission;
         focusView = null;
-        if (focusMission && !workoutStart()) setWorkoutStart(Date.now());
         render();
         if (focusMission)
           document
@@ -2468,6 +2544,7 @@ function training() {
     }
   }
 
+  notTodayTools(b, doneToday);
   if (focusMission && active && !onDate("quests").length) {
     focusWorkout(plan, active, finished);
     return;
@@ -2706,7 +2783,7 @@ function training() {
       true,
     );
     finish.classList.add("finish-workout");
-  } else if (!onDate("quests").length && !rest && started && anyWork)
+  } else if (!onDate("quests").length && !rest && clock && anyWork)
     endEarlyButton(main);
   if (onDate("quests").length) {
     const quest = onDate("quests")[0];
@@ -3589,7 +3666,7 @@ function historyItems(b) {
     });
 }
 /** Save a this-week-only plan (dropping ones older than 8 weeks). */
-function saveThisWeek(w) {
+function saveThisWeek(w, letGo = null) {
   const ws = weekStart(date);
   return save((s) => {
     s.weekShifts = Object.fromEntries(
@@ -3598,7 +3675,59 @@ function saveThisWeek(w) {
       ),
     );
     s.weekShifts[ws] = w;
+    if (letGo && letGo > (s.missSkip ?? "")) s.missSkip = letGo;
   });
+}
+/** Choices of day, each showing what the rest of the week becomes, what is let go and
+ * any spacing warning, so a choice never moves something unexpected. */
+function dayOptions(parent, options, today, choose) {
+  const list = el("div", parent, undefined, "day-options");
+  for (const { day, plan, warnings } of options) {
+    const b = el("button", list, undefined, "day-option");
+    b.type = "button";
+    el(
+      "b",
+      b,
+      (day === today + 1 ? t("Tomorrow · ", "พรุ่งนี้ · ") : "") +
+        fullDay(day) +
+        (warnings.close.length || warnings.long ? " ⚠" : ""),
+    );
+    el(
+      "small",
+      b,
+      plan.week
+        .slice(today)
+        .map((m, k) => shortDay(today + k) + " " + t(...days[m]))
+        .join(" · "),
+    );
+    if (plan.dropped.length)
+      el(
+        "small",
+        b,
+        t("Let go this week: ", "ปล่อยไปสัปดาห์นี้: ") +
+          plan.dropped.map((m) => t(...days[m])).join(", "),
+        "warn",
+      );
+    if (warnings.close.length || warnings.long)
+      el(
+        "small",
+        b,
+        warnings.close.length
+          ? t("Same muscles on consecutive days", "กล้ามกลุ่มเดียวกันติดกันสองวัน")
+          : t(
+              "More training days in a row than your plan has",
+              "ฝึกติดกันยาวกว่าแผนปกติ",
+            ),
+        "warn",
+      );
+    b.onclick = async () => {
+      try {
+        await choose(plan.week);
+      } catch (e) {
+        notice.textContent = e.message;
+      }
+    };
+  }
 }
 const trainedOn = (d) => onDate("quests", d).some((q) => q.kind === "training");
 /** Chip when this week's plan was changed (moved or made-up sessions), with undo. */
@@ -3708,7 +3837,8 @@ function planChanges(from, to, start) {
     .map(([m, i]) => shortDay(i) + " → " + t(...days[m]))
     .join(" · ");
 }
-let missPick = false;
+let missPick = false,
+  postponeOpen = false;
 /** SYSTEM card for a missed quest, at the top of Home and Training. Science basis: weekly
  * sets per muscle drive growth (Pelland 2026), so a session missed this week is made up
  * this week when the same muscles can still get about 48 h between sessions (training
@@ -3875,7 +4005,9 @@ function makeupCard(parent, q, { week, next, missed, blocked, ws, today }) {
   const actions = el("div", card, undefined, "missed-actions");
   const apply = async (w) => {
     missPick = false;
-    await saveThisWeek(w);
+    // Missed days the new plan could not place stay misses: mark them as let go.
+    const kept = missed.some((i) => isTrainingMode(w[i]));
+    await saveThisWeek(w, kept ? shiftDay(date, -1) : null);
     if (w[today] && isTrainingMode(w[today])) go("training");
   };
   if (q.status === "ready")
@@ -3938,28 +4070,25 @@ function makeupCard(parent, q, { week, next, missed, blocked, ws, today }) {
         render();
       },
     );
-  if (missPick && q.status !== "full") {
-    const pick = el("div", actions, undefined, "missed-days");
-    for (const j of later) {
-      const option = shiftWeek(week, today, missed, { next, pin: j });
-      const w = weekWarnings(option.week, today, next, week);
-      const b2 = btn(
-        pick,
-        shortDay(j) + (w.close.length || w.long ? " ⚠" : ""),
-        () => apply(option.week),
-      );
-      b2.title = planChanges(week, option.week, 0);
-    }
-    el(
-      "small",
+  if (missPick && q.status !== "full")
+    dayOptions(
       actions,
-      t(
-        "⚠ = same muscles on consecutive days, or more training days in a row than your plan has",
-        "⚠ = กล้ามกลุ่มเดียวกันติดกันสองวัน หรือฝึกติดกันยาวกว่าแผนปกติ",
-      ),
-      "muted",
+      later.map((j) => {
+        // Picking a later day means "not today": nothing else moves into today.
+        const plan = shiftWeek(week, today, missed, {
+          next,
+          pin: j,
+          blocked: [today],
+        });
+        return {
+          day: j,
+          plan,
+          warnings: weekWarnings(plan.week, today, next, week, missed),
+        };
+      }),
+      today,
+      (w) => apply(w),
     );
-  }
   const skip = btn(actions, t("Let this quest go", "ข้ามภารกิจนี้"), async () => {
     if (
       await systemConfirm(
@@ -3981,6 +4110,150 @@ function makeupCard(parent, q, { week, next, missed, blocked, ws, today }) {
       });
   });
   skip.classList.add(q.status === "full" ? "primary" : "ghost");
+}
+/** "Not today": move today's session to a later day this week (same rules as a make-up),
+ * or let it go. Only before any working set is logged; it uses the weekly shield when the
+ * session finds no day. */
+function notTodayTools(b, doneToday) {
+  const today = dayIdx(date);
+  const ws = weekStart(date);
+  const week = weekOfDate(state, date);
+  if (
+    focusMission ||
+    doneToday ||
+    !isTrainingMode(week[today]) ||
+    onDate("sets").some((x) => !x.warmup)
+  )
+    return;
+  if ((state.missSkip ?? "") >= date) {
+    el(
+      "p",
+      b,
+      t(
+        "You let today's quest go: rest today. Changed your mind? Start it as usual.",
+        "ปล่อยภารกิจวันนี้แล้ว พักได้เลย ถ้าเปลี่ยนใจ กดเริ่มภารกิจได้ตามปกติ",
+      ),
+      "muted let-go-note",
+    );
+    return;
+  }
+  const toggle = btn(
+    b,
+    postponeOpen ? t("Close", "ปิด") : t("Not today", "ไม่ไหววันนี้"),
+    () => {
+      postponeOpen = !postponeOpen;
+      render();
+    },
+  );
+  toggle.classList.add("not-today");
+  if (!postponeOpen) return;
+  const next = weekOfDate(state, shiftDay(ws, 7));
+  const missed = missedIn(ws, date);
+  const p = postponeToday(week, today, missed, { next });
+  if (!p) return;
+  const card = el("section", b, undefined, "missed-card warn postpone");
+  card.id = "not-today";
+  missedHead(card, t("Move today's quest", "เลื่อนภารกิจวันนี้"));
+  el("h3", card, t(...days[p.session]));
+  const list = el("ul", card);
+  const line = (text, kind = "") => el("li", list, text, kind);
+  const region = regionOf(p.session);
+  const doneThisWeek = Array.from({ length: today }, (_, i) => i).filter(
+    (i) =>
+      trainedOn(shiftDay(ws, i)) &&
+      regionOf(week[i]).some((r) => region.includes(r)),
+  ).length;
+  line(
+    t(
+      regionName(p.session) + " trained " + doneThisWeek + "× this week",
+      regionName(p.session) + "เล่นไปแล้ว " + doneThisWeek + " ครั้งในสัปดาห์นี้",
+    ),
+    doneThisWeek >= 2 ? "" : "info",
+  );
+  const shield = shieldOf(ws);
+  const keepsMiss = (w) => [...missed, today].some((i) => isTrainingMode(w[i]));
+  const choose = async (w) => {
+    postponeOpen = false;
+    const same = w.every((m, i) => m === week[i]);
+    if (same)
+      await save((s) => {
+        s.missSkip = date;
+      });
+    else await saveThisWeek(w, keepsMiss(w) ? date : null);
+  };
+  const actions = el("div", card, undefined, "missed-actions");
+  if (p.day !== null) {
+    line(
+      t("Best day: ", "วันที่เหมาะ: ") +
+        (p.day === today + 1 ? t("tomorrow (", "พรุ่งนี้ (") : "(") +
+        fullDay(p.day) +
+        ")",
+      "info",
+    );
+    line(
+      p.plan.week
+        .slice(today)
+        .map((m, k) => shortDay(today + k) + " " + t(...days[m]))
+        .join(" · "),
+      "info",
+    );
+    if (p.plan.dropped.length)
+      line(
+        t("Let go this week: ", "ปล่อยไปสัปดาห์นี้: ") +
+          p.plan.dropped.map((m) => t(...days[m])).join(", "),
+        "no",
+      );
+    btn(
+      actions,
+      t("Move it to ", "เลื่อนไป") +
+        (p.day === today + 1
+          ? t("tomorrow", "พรุ่งนี้")
+          : t("", "วัน") + fullDay(p.day)),
+      () => choose(p.plan.week),
+      true,
+    );
+  } else {
+    line(
+      t(
+        "No later day this week keeps the same muscles about 48 h apart",
+        "สัปดาห์นี้ไม่มีวันหลังจากนี้ที่เว้นกล้ามกลุ่มเดียวกันได้ราว 48 ชม.",
+      ),
+      "no",
+    );
+    line(
+      shield
+        ? t(
+            "This week's shield is already used (" +
+              fullDay(dayIdx(shield)) +
+              "): the streak restarts",
+            "สัปดาห์นี้ใช้โล่ไปแล้ว (วัน" +
+              fullDay(dayIdx(shield)) +
+              ") ถ้าปล่อยไป สตรีคจะเริ่มนับใหม่",
+          )
+        : t(
+            "This week's shield covers it: the streak stays",
+            "โล่ของสัปดาห์นี้กันไว้ให้ สตรีคไม่ดับ",
+          ),
+      shield ? "no" : "shield",
+    );
+    line(
+      t(
+        "One missed session does not cost muscle; next week starts fresh",
+        "ขาด 1 ครั้งไม่ทำให้กล้ามหาย สัปดาห์หน้าเริ่มตารางปกติ",
+      ),
+      "info",
+    );
+    btn(
+      actions,
+      t("Let today go and rest", "ปล่อยวันนี้ไป พักได้เลย"),
+      () => choose(p.plan.week),
+      true,
+    );
+  }
+  if (p.options.length) {
+    el("small", actions, t("Or pick a day:", "หรือเลือกวันเอง:"), "muted");
+    dayOptions(actions, p.options, today, (w) => choose(w));
+  }
 }
 /** Last week ended with sessions never made up: say it is closed, once, until the first
  * session of the new week. */

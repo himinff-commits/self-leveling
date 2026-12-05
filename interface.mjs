@@ -15,6 +15,8 @@ export function action(p, label, callback, cls = "") {
 }
 const paths = {
   shield: "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6z",
+  pause: "M8 5v14 M16 5v14",
+  play: "M7 4l13 8-13 8z",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   status: "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 11l3 3 5-6",
   training:

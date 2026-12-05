@@ -917,15 +917,18 @@ export const isTrainingMode = isTraining;
  * @param {string[]} week  7 modes, Monday first
  * @param {number} today  index of today (0 = Monday)
  * @param {number[]} missed  indexes before today whose session was not done
- * @param {{ next?: string[], pin?: number, blocked?: number[] }} [opt]
+ * @param {{ next?: string[], pin?: number, blocked?: number[], lead?: number }} [opt]
  *   next: next week's plan; pin: day (≥ today) that must take the first missed session,
  *   even against the spacing rules; blocked: days that take no session (today when the
- *   check-in says rest).
+ *   check-in says rest, or when the player picked a later day); lead: a missed day whose
+ *   session ranks first (today's session when the player postpones it).
+ * A missed session that is placed leaves a rest day behind; one that is dropped keeps its
+ * day as a missed training day.
  * @returns {{ week: string[], dropped: string[], first: string | null, day: number | null }}
  *   `first` is the top-ranked missed session and `day` where it went (null when dropped).
  */
 export function shiftWeek(week, today, missed, opt = {}) {
-  const { next, pin, blocked = [] } = opt;
+  const { next, pin, blocked = [], lead } = opt;
   const base = [...week];
   for (const i of missed) base[i] = "rest";
   const doneCount = { upper: 0, lower: 0 };
@@ -934,9 +937,15 @@ export function shiftWeek(week, today, missed, opt = {}) {
   const need = (m) => Math.min(...regionOf(m).map((r) => doneCount[r]));
   const ranked = missed
     .filter((i) => isTraining(week[i]))
-    .sort((a, b) => need(week[a]) - need(week[b]) || b - a);
+    .sort(
+      (a, b) =>
+        (b === lead ? 1 : 0) - (a === lead ? 1 : 0) ||
+        need(week[a]) - need(week[b]) ||
+        b - a,
+    );
+  /** @type {{ mode: string, home: number, from?: number }[]} */
   const queue = [
-    ...ranked.map((i) => ({ mode: week[i], home: -1 })),
+    ...ranked.map((i) => ({ mode: week[i], home: -1, from: i })),
     ...week
       .map((mode, i) => ({ mode, home: i }))
       .filter((s, i) => i >= today && isTraining(s.mode)),
@@ -1013,6 +1022,9 @@ export function shiftWeek(week, today, missed, opt = {}) {
   const chosen = best ?? at;
   chosen.forEach((d, k) => {
     if (d >= 0) plan[d] = queue[k].mode;
+    // A missed session that finds no day stays a missed day (it uses the streak shield),
+    // so letting sessions go never turns into free rest days.
+    else if (queue[k].from !== undefined) plan[queue[k].from] = queue[k].mode;
   });
   return {
     week: plan,
@@ -1035,7 +1047,15 @@ function maxRunOf(week) {
 /** Spacing problems that a changed week adds from day `from` on, compared with the
  * player's own plan `original`: the same region on consecutive days (Sunday is checked
  * against next Monday) and a training run longer than the plan allows. */
-export function weekWarnings(plan, from = 0, next, original = plan) {
+export function weekWarnings(
+  plan,
+  from = 0,
+  next,
+  original = plan,
+  missed = [],
+) {
+  // Missed days are not trained, whatever the plan still says about them.
+  plan = plan.map((m, i) => (missed.includes(i) ? "rest" : m));
   const close = [];
   const same = (i) => plan[i] === original[i];
   for (let i = Math.max(1, from); i < 7; i++)
@@ -1100,8 +1120,37 @@ export function missedQuest(week, today, missed, opt = {}) {
     why,
     plan,
     anyway,
-    warnings: weekWarnings(anyway.week, today, opt.next, week),
+    warnings: weekWarnings(anyway.week, today, opt.next, week, missed),
   };
+}
+/**
+ * "Not today": move today's session to a later day this week, re-planning from tomorrow
+ * with the same rules as a missed session (today is treated as missed, and ranks first).
+ * Returns the suggested plan (`day` null when no day keeps the spacing: let it go), and one
+ * option per later day with its plan and spacing warnings.
+ * @param {string[]} week
+ * @param {number} today
+ * @param {number[]} missed  earlier missed days still open
+ * @param {{ next?: string[] }} [opt]
+ */
+export function postponeToday(week, today, missed, opt = {}) {
+  if (!isTraining(week[today])) return null;
+  const all = [...missed.filter((i) => i < today), today];
+  const plan = shiftWeek(week, today + 1, all, { ...opt, lead: today });
+  const options = [];
+  for (let j = today + 1; j < 7; j++) {
+    const option = shiftWeek(week, today + 1, all, {
+      ...opt,
+      lead: today,
+      pin: j,
+    });
+    options.push({
+      day: j,
+      plan: option,
+      warnings: weekWarnings(option.week, today + 1, opt.next, week, all),
+    });
+  }
+  return { session: week[today], day: plan.day, plan, options };
 }
 /** Swap two days of this week. Returns the new week and whether it puts two sessions for
  * the same region on consecutive days (a warning, not a block). */
