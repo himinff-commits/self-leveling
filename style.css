@@ -3895,7 +3895,8 @@ button.history-item:focus-visible {
 }
 
 /* Light week (deload) chip and suggestion */
-.light-week {
+.light-week,
+.week-shift {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3909,15 +3910,241 @@ button.history-item:focus-visible {
   color: #d6d0ff;
   font-size: 14px;
 }
-.light-week.suggest {
+.light-week.suggest,
+.week-shift.suggest {
   display: block;
   border-color: var(--blue);
   background: #438cff14;
   color: var(--ink);
 }
-.light-week.suggest p {
+.light-week.suggest p,
+.week-shift.suggest p {
   margin: 8px 0;
 }
-.light-week button {
+.light-week button,
+.week-shift button {
   margin: 0;
+}
+
+/* Weekly summary (option B with A details) */
+.week-title {
+  margin: 6px 0 0;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+  color: #9fd4ff;
+  text-shadow: 0 0 14px #438cffaa;
+}
+.week-title.cleared {
+  color: #ffd166;
+  text-shadow: 0 0 16px #ffb000aa;
+}
+.week-stars {
+  margin: 8px 0 0;
+  font-size: 26px;
+  letter-spacing: 4px;
+  color: #ffd166;
+}
+.week-boss {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #ffc86466;
+  background: #ffc86412;
+  font-weight: 600;
+}
+.week-window h3 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.week-grades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.week-grade {
+  display: grid;
+  justify-items: center;
+  min-width: 64px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--up);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.week-grade b {
+  font-size: 20px;
+  color: #9fd4ff;
+}
+.week-grade.grade-S b {
+  color: #ffd166;
+}
+.week-grade span {
+  font-size: 11px;
+  color: var(--dim);
+}
+.week-muscle span {
+  min-width: 96px;
+}
+.week-bar {
+  flex: 1;
+  align-self: center;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.week-bar i {
+  display: block;
+  height: 100%;
+  background: #3cc8a0;
+}
+.history-week {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #ffc86455;
+  background: #ffc86410;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.history-week span {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* What the level stands for: weeks and sessions of dedication. */
+.dedication {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--dim);
+  letter-spacing: 0.02em;
+}
+
+/* Missed-quest SYSTEM card (Home and Training) */
+.missed-card {
+  margin: 10px 0 16px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--blue);
+  border-radius: 12px;
+  background: #438cff14;
+  box-shadow:
+    0 0 0 1px rgb(115 213 255 / 0.12),
+    0 0 26px rgb(67 140 255 / 0.2);
+}
+.missed-card.warn {
+  border-color: #ffb25999;
+  background: #ffb2590d;
+  box-shadow: 0 0 22px rgb(255 178 89 / 0.12);
+}
+.missed-card.closed {
+  border-color: var(--line);
+  background: var(--surf);
+  box-shadow: none;
+}
+.missed-card .sys-tag {
+  display: inline-block;
+  margin: 0;
+  padding: 5px 9px;
+}
+.missed-kicker {
+  display: inline-block;
+  margin-left: 10px;
+  color: var(--cyan);
+  font: 600 13px / 1 var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.missed-card h3 {
+  margin: 12px 0 4px;
+  font: 600 24px / 1.2 var(--display);
+  letter-spacing: 0.04em;
+  color: #dfeeff;
+  text-shadow: 0 0 14px #438cff88;
+}
+.missed-card .missed-q {
+  color: var(--dim);
+  margin: 0 0 6px;
+}
+.missed-card .missed-q b {
+  color: var(--ink);
+  margin-left: 4px;
+}
+.missed-card ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.missed-card li {
+  display: flex;
+  gap: 8px;
+}
+.missed-card li::before {
+  content: "✓";
+  flex: 0 0 14px;
+  color: var(--mint);
+  font-weight: 700;
+}
+.missed-card li.no::before {
+  content: "!";
+  color: #ffb259;
+}
+.missed-card li.info::before {
+  content: "›";
+  color: var(--cyan);
+}
+.missed-card li.shield::before {
+  content: "◆";
+  color: #8fc8ff;
+  font-size: 11px;
+  line-height: 21px;
+}
+.missed-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.missed-actions button {
+  width: 100%;
+  margin: 0;
+}
+.missed-actions button.ghost {
+  background: none;
+  border-color: transparent;
+  color: var(--dim);
+}
+.missed-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.missed-actions .missed-days button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 64px;
+  margin: 0;
+}
+.missed-actions > small.muted {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.shield-chip.lit {
+  color: #8fc8ff;
+  border-color: #2f5f8f;
 }

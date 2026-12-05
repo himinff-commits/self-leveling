@@ -35,7 +35,7 @@ export const references = [
       "Study-level dose relationships cannot establish optimal volume or the contribution of a specific exercise for one person.",
     confidence: "Moderate",
     applicability: "Track volume and interpret response across sessions.",
-    rules: ["training.volume"],
+    rules: ["training.volume", "training.makeup"],
   },
   {
     id: "robinson-2024",
@@ -133,7 +133,28 @@ export const references = [
     confidence: "Limited",
     applicability:
       "Make the light week lighter training (half the sets, RIR +2, same loads) rather than a full stop.",
-    rules: ["training.deload"],
+    rules: ["training.deload", "training.makeup"],
+  },
+  {
+    id: "moran-navarro-2017",
+    doi: "10.1007/s00421-017-3725-7",
+    url: "https://doi.org/10.1007/s00421-017-3725-7",
+    title:
+      "Time course of recovery following resistance training leading or not to failure",
+    year: 2017,
+    authors:
+      "Morán-Navarro R, Pérez CE, Mora-Rodríguez R, de la Cruz-Sánchez E, González-Badillo JJ, Sánchez-Medina L, Pallarés JG",
+    studyDesign: "Within-subject comparison of three protocols",
+    population:
+      "10 resistance-trained men; bench press and full squat, measured from 12 h before to 72 h after.",
+    finding:
+      "Sets taken to failure slowed neuromuscular, metabolic and hormonal recovery for up to 24–48 h; the same work stopped short of failure recovered faster.",
+    limitation:
+      "Small sample, two exercises and young trained men; recovery time for a whole upper or lower session is not measured directly.",
+    confidence: "Limited",
+    applicability:
+      "Keep sessions for the same muscles about 48 h apart when sessions move; the app's RIR targets stop short of failure.",
+    rules: ["training.spacing"],
   },
   {
     id: "bell-2023",
@@ -562,6 +583,24 @@ export const references = [
       "Network comparisons do not validate this application’s double-progression rules or a specific increment.",
     confidence: "Moderate",
     applicability: "Use logged performance to inform decisions.",
+    rules: ["training.progression"],
+  },
+  {
+    id: "acsm-2009",
+    doi: "10.1249/MSS.0b013e3181915670",
+    url: "https://doi.org/10.1249/MSS.0b013e3181915670",
+    title:
+      "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults",
+    year: 2009,
+    authors: "Ratamess NA et al. (ACSM)",
+    studyDesign: "Position stand",
+    population: "Healthy novice, intermediate and advanced adults.",
+    finding:
+      "When the current load can be performed for one to two repetitions over the desired number, a 2–10 % increase in load is recommended.",
+    limitation:
+      "A general guideline, not a tested rule for each exercise; it does not specify equipment steps, and the app’s 10 % cap and 'decrease' rule are engineering choices built on it.",
+    confidence: "Moderate",
+    applicability: "Size of each load increase in double progression.",
     rules: ["training.progression"],
   },
   {

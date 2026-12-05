@@ -291,6 +291,25 @@ export function readiness(r, history = []) {
           : "ready",
   };
 }
+/** What each training phase changes in the program (Reawakening → Ascension).
+ * prioritySets: the first two lifts of each session get 3 sets instead of 2.
+ * vTaper: +1 set for shoulder and back lifts (side and rear delts, lats, upper back);
+ *   more weekly sets for a muscle tend to give more growth, with diminishing returns
+ *   (Pelland et al. 2026).
+ * heavyRange: compound priority lifts use 5–8 reps (heavier loads favour strength,
+ *   ACSM 2026).
+ * minWeeks: least time in the phase before a review (app choice).
+ * RIR is 3 in phase 0 (technique and RIR practice) and 2 afterwards. */
+export const phaseRules = [
+  { prioritySets: false, vTaper: false, heavyRange: false, minWeeks: 4 },
+  { prioritySets: true, vTaper: false, heavyRange: false, minWeeks: 6 },
+  { prioritySets: true, vTaper: true, heavyRange: false, minWeeks: 6 },
+  { prioritySets: true, vTaper: false, heavyRange: true, minWeeks: 6 },
+  { prioritySets: true, vTaper: true, heavyRange: true, minWeeks: 0 },
+];
+const V_TAPER = new Set(["sideDelts", "rearDelts", "lats", "upperBack"]);
+/** The rep range for a plan item: the phase's override, otherwise the exercise's own. */
+export const itemRange = (item, exercise) => item?.range ?? exercise.range;
 export function session(
   date,
   minutes,
@@ -323,7 +342,18 @@ export function session(
         ? library.find((e) => e.id === proposed) || base
         : base;
     const priority = days[day].indexOf(id) < 2;
-    const planned = phase >= 1 && priority ? 3 : 2;
+    const rule = phaseRules[Math.min(Math.max(phase, 0), 4)];
+    const vTaper = rule.vTaper && V_TAPER.has(ex.primary);
+    const planned = Math.min(
+      4,
+      (rule.prioritySets && priority ? 3 : 2) + (vTaper ? 1 : 0),
+    );
+    // Strength phases: the first two lifts of the day, when they are compounds, move to a
+    // heavier 5–8 rep range (heavier loads favour strength, ACSM 2026).
+    const range =
+      rule.heavyRange && priority && COMPOUND.has(ex.pattern)
+        ? [5, 8]
+        : undefined;
     // Low readiness or a light week (deload) halves the sets.
     const count =
       recovery.mode === "ready" && !deload
@@ -336,6 +366,7 @@ export function session(
       id: ex.id,
       base: id,
       count,
+      ...(range ? { range } : {}),
       rir:
         (recovery.mode === "ready" ? (phase === 0 ? 3 : 2) : 4) +
         (deload ? 2 : 0),
@@ -460,6 +491,18 @@ export function progression(
   const work = sets.filter((s) => !s.warmup);
   if (!work.length) return "unknown";
   if (work.some((s) => s.technique !== true)) return "technique";
+  // Every working set short of the rep range at (or closer to failure than) the prescribed
+  // reserve: the load is too heavy for the prescription. Not judged on light days (low
+  // readiness or a light week prescribe RIR 4+, so fewer reps are expected), nor for
+  // bodyweight moves with no added load.
+  if (
+    targetRir <= 3 &&
+    work.every(
+      (s) =>
+        s.load > 0 && s.reps < exercise.range[0] && (s.rir ?? 0) <= targetRir,
+    )
+  )
+    return "decrease";
   if (
     ready.mode !== "ready" ||
     !Number.isInteger(targetSets) ||
@@ -479,6 +522,30 @@ export function progression(
   )
     return "increase";
   return "hold";
+}
+/** Load step for one exercise (kg). Recommendations put load increases at about 2–10 %
+ * (ACSM 2009), so the largest step the equipment usually allows that stays within 10 % of
+ * the current load is used; when even the smallest step is larger (light isolation lifts),
+ * the smallest one. Barbell and plate-loaded lifts use the player's increment; dumbbells
+ * usually go up 2 kg, or 1 kg at the light end; cable stacks and machines 2.5 kg, or
+ * 1.25 kg with an add-on plate. Engineering defaults, not measured for any one gym. */
+export function loadStep(exercise, load, increment = 2.5) {
+  const inc = numberIn(increment, 0.01, 20) ? increment : 2.5;
+  const kind = exercise?.equipment ?? "";
+  const steps = /barbell|smith|rack|plates/i.test(kind)
+    ? [inc]
+    : /dumbbell/i.test(kind)
+      ? [2, 1]
+      : [...new Set([inc, 2.5, 1.25])].sort((a, b) => b - a);
+  return steps.find((x) => x <= 0.1 * load) ?? steps.at(-1);
+}
+/** Load for the next session from the last session's working sets and the verdict. */
+export function nextLoad(sets, exercise, action, increment = 2.5) {
+  const top = sets.filter((s) => !s.warmup).at(-1)?.load ?? 0;
+  if (action === "increase") return top + loadStep(exercise, top, increment);
+  if (action === "decrease")
+    return Math.max(0, top - loadStep(exercise, top, increment));
+  return top;
 }
 export function volume(sets, library) {
   const totals = {};
@@ -692,26 +759,49 @@ export const SIDE_QUESTS = {
 };
 /** Main quest rewards: training day 150 XP, recovery day 100 XP. */
 export const QUEST_XP = { training: 150, recovery: 100 };
-/** Streak of completed scheduled days. Planned rest days neither count nor break it;
- * today only breaks it once it has passed. Day n of a streak earns +10 × (n − 1) XP, max +50. */
+/** Streak of days on plan, from the first quest on. A day with a quest counts. A planned
+ * rest or recovery day counts once it has passed, without opening the app: resting is part
+ * of the plan. A planned training day that passes without a quest uses that week's shield
+ * (one per Monday–Sunday week; the day neither counts nor breaks the streak); a second one
+ * in the same week breaks it. Today never breaks it. A day made up through a this-week plan
+ * change becomes a rest day, so making up a session gives the shield back. Day n of a
+ * streak earns +10 × (n − 1) XP on quest days, max +50. App rules, not science.
+ * `week` is the 7-mode array, or a function (isoDate, mondayIndex) => mode when the plan
+ * differs by week (a this-week-only change).
+ * @returns {{ current: number, bonus: Record<string, number>, shielded: string[] }} */
 export function streak(questDates, week, today) {
+  const modeOn = typeof week === "function" ? week : (_iso, i) => week[i];
   const done = new Set(questDates);
+  /** @type {Record<string, number>} */
   const bonus = {};
+  /** @type {string[]} */
+  const shielded = [];
   const sorted = [...done].sort();
   let current = 0;
   if (sorted.length) {
     const day = new Date(sorted[0] + "T12:00:00");
     const end = new Date(today + "T12:00:00");
+    let monday = "";
+    let shieldFree = true;
     for (; day <= end; day.setDate(day.getDate() + 1)) {
-      const iso = day.toISOString().slice(0, 10);
-      if (week[(day.getDay() + 6) % 7] === "rest" && !done.has(iso)) continue;
+      const iso = isoDay(day);
+      const i = (day.getDay() + 6) % 7;
+      if (i === 0 || !monday) {
+        monday = isoDay(new Date(day.getTime() - i * 864e5));
+        shieldFree = true;
+      }
       if (done.has(iso)) {
         current += 1;
         bonus[iso] = Math.min(50, 10 * (current - 1));
-      } else if (iso < today) current = 0;
+      } else if (iso >= today) continue;
+      else if (!isTraining(modeOn(iso, i) ?? "rest")) current += 1;
+      else if (shieldFree) {
+        shieldFree = false;
+        shielded.push(iso);
+      } else current = 0;
     }
   }
-  return { current, bonus };
+  return { current, bonus, shielded };
 }
 export function achievements(days) {
   const xp = days.reduce(
@@ -789,4 +879,235 @@ export function powerliftRecord(state, date, exercise) {
       best = { ratio, set, weight, measured: Boolean(measured) };
   }
   return best;
+}
+
+/** Body region a session trains, for spacing sessions about 48 h apart. */
+export const regionOf = (m) =>
+  m.startsWith("upper") || m === "focus"
+    ? ["upper"]
+    : m.startsWith("lower")
+      ? ["lower"]
+      : m.startsWith("full")
+        ? ["upper", "lower"]
+        : [];
+const isTraining = (m) => regionOf(m).length > 0;
+/** True when two sessions on consecutive days train the same region. */
+export function backToBack(a, b) {
+  const r = regionOf(b);
+  return regionOf(a).some((x) => r.includes(x));
+}
+export const isTrainingMode = isTraining;
+/**
+ * Re-plan the rest of this week after missed sessions (this week only).
+ *
+ * The goal is weekly volume per muscle, the main driver of growth (Pelland et al. 2026),
+ * without putting the same muscles on consecutive days (about 48 h apart; training close to
+ * failure can slow recovery for 24–48 h, Morán-Navarro et al. 2017) or making a fourth
+ * training day in a row. Sunday is also checked against next Monday. Engineering rules.
+ *
+ * Missed sessions are ranked first: the region with fewer sessions done this week comes
+ * first, then the most recently missed. The sessions still planned from today follow in
+ * their order. Every placement of these sessions on the days left is tried, and the plan
+ * kept is, in order: the most sessions placed; the higher-ranked ones kept when some must
+ * be dropped; the first missed session as early as possible (today when it fits); planned
+ * sessions left on their own day; the A/B order kept; then the earliest days. A session
+ * that fits nowhere is dropped for this week rather than squeezed in: one short gap does
+ * not cost muscle (Coleman et al. 2024), and the next week starts from the normal plan.
+ *
+ * @param {string[]} week  7 modes, Monday first
+ * @param {number} today  index of today (0 = Monday)
+ * @param {number[]} missed  indexes before today whose session was not done
+ * @param {{ next?: string[], pin?: number, blocked?: number[] }} [opt]
+ *   next: next week's plan; pin: day (≥ today) that must take the first missed session,
+ *   even against the spacing rules; blocked: days that take no session (today when the
+ *   check-in says rest).
+ * @returns {{ week: string[], dropped: string[], first: string | null, day: number | null }}
+ *   `first` is the top-ranked missed session and `day` where it went (null when dropped).
+ */
+export function shiftWeek(week, today, missed, opt = {}) {
+  const { next, pin, blocked = [] } = opt;
+  const base = [...week];
+  for (const i of missed) base[i] = "rest";
+  const doneCount = { upper: 0, lower: 0 };
+  for (let i = 0; i < today; i++)
+    if (!missed.includes(i)) for (const r of regionOf(week[i])) doneCount[r]++;
+  const need = (m) => Math.min(...regionOf(m).map((r) => doneCount[r]));
+  const ranked = missed
+    .filter((i) => isTraining(week[i]))
+    .sort((a, b) => need(week[a]) - need(week[b]) || b - a);
+  const queue = [
+    ...ranked.map((i) => ({ mode: week[i], home: -1 })),
+    ...week
+      .map((mode, i) => ({ mode, home: i }))
+      .filter((s, i) => i >= today && isTraining(s.mode)),
+  ];
+  const pinned = pin !== undefined && ranked.length ? pin : -1;
+  const out = [...base];
+  for (let i = today; i < 7; i++)
+    out[i] = isTraining(week[i]) ? "rest" : week[i];
+  const offOf = out.slice();
+  const maxRun = maxRunOf(week);
+  // A session left on its own day may keep a pairing the player's own plan already has
+  // (5–6 day plans put sessions back to back); a moved session must respect the spacing.
+  const fits = (i, k) => {
+    const { mode, home } = queue[k];
+    const own = home === i;
+    if (
+      i > 0 &&
+      backToBack(out[i - 1], mode) &&
+      !(own && out[i - 1] === week[i - 1])
+    )
+      return false;
+    let run = 1;
+    for (let j = i - 1; j >= 0 && isTraining(out[j]); j--) run++;
+    if (run > maxRun) return false;
+    return !(i === 6 && next && !own && backToBack(mode, next[0]));
+  };
+  /** @type {number[]} */
+  const at = queue.map(() => -1);
+  let best = null;
+  let bestScore = null;
+  const score = () => {
+    const placed = at.filter((d) => d >= 0).length;
+    const keep = at.map((d) => (d >= 0 ? 1 : 0));
+    const first = queue.length && at[0] >= 0 ? -at[0] : -99;
+    const home = queue.filter((s, k) => s.home >= 0 && at[k] === s.home).length;
+    let order = 0;
+    for (let a = 0; a < queue.length; a++)
+      for (let b = a + 1; b < queue.length; b++)
+        if (at[a] >= 0 && at[b] >= 0 && at[a] < at[b]) order++;
+    const early = -at.reduce((sum, d) => sum + (d >= 0 ? d : 0), 0);
+    return [placed, ...keep, first, home, order, early];
+  };
+  const better = (a, b) => {
+    for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] > b[k];
+    return false;
+  };
+  const walk = (i) => {
+    if (i > 6) {
+      const s = score();
+      if (!bestScore || better(s, bestScore)) [best, bestScore] = [[...at], s];
+      return;
+    }
+    if (i === pinned) {
+      at[0] = i;
+      out[i] = queue[0].mode;
+      walk(i + 1);
+      out[i] = offOf[i];
+      at[0] = -1;
+      return;
+    }
+    if (!blocked.includes(i))
+      for (let k = 0; k < queue.length; k++) {
+        if (at[k] >= 0 || (k === 0 && pinned >= 0) || !fits(i, k)) continue;
+        at[k] = i;
+        out[i] = queue[k].mode;
+        walk(i + 1);
+        out[i] = offOf[i];
+        at[k] = -1;
+      }
+    walk(i + 1);
+  };
+  walk(today);
+  const plan = [...offOf];
+  const chosen = best ?? at;
+  chosen.forEach((d, k) => {
+    if (d >= 0) plan[d] = queue[k].mode;
+  });
+  return {
+    week: plan,
+    dropped: queue.filter((_, k) => chosen[k] < 0).map((s) => s.mode),
+    first: ranked.length ? week[ranked[0]] : null,
+    day: ranked.length && chosen[0] >= 0 ? chosen[0] : null,
+  };
+}
+/** Longest run of training days the player's plan allows: their own plan's longest run,
+ * and at least 3. */
+function maxRunOf(week) {
+  let run = 0;
+  let most = 3;
+  for (const m of week) {
+    run = isTraining(m) ? run + 1 : 0;
+    most = Math.max(most, run);
+  }
+  return most;
+}
+/** Spacing problems that a changed week adds from day `from` on, compared with the
+ * player's own plan `original`: the same region on consecutive days (Sunday is checked
+ * against next Monday) and a training run longer than the plan allows. */
+export function weekWarnings(plan, from = 0, next, original = plan) {
+  const close = [];
+  const same = (i) => plan[i] === original[i];
+  for (let i = Math.max(1, from); i < 7; i++)
+    if (backToBack(plan[i - 1], plan[i]) && !(same(i - 1) && same(i)))
+      close.push(i);
+  if (next && backToBack(plan[6], next[0]) && !same(6)) close.push(7);
+  const limit = maxRunOf(original);
+  let run = 0;
+  let long = false;
+  for (let i = 0; i < 7; i++) {
+    run = isTraining(plan[i]) ? run + 1 : 0;
+    if (run > limit && i >= from) long = true;
+  }
+  return { close, long };
+}
+/**
+ * The missed-quest card. `missed` are this week's planned sessions before today that were
+ * not trained. Returns null when there is nothing to make up. Otherwise:
+ * - "ready": the first missed session fits today;
+ * - "later": it fits on a later day (`day`), with `why` it cannot be today: "recover" (the
+ *   same muscles trained yesterday), "run" (a fourth training day in a row), "next" (Sunday
+ *   before next week's session for the same muscles), "blocked" (today's check-in) or "fit"
+ *   (today would push out more sessions);
+ * - "full": no day is left for it this week.
+ * `plan` applies the suggestion. `anyway` puts the session today regardless, with its
+ * spacing `warnings`.
+ * @param {string[]} week
+ * @param {number} today
+ * @param {number[]} missed
+ * @param {{ next?: string[], blocked?: number[] }} [opt]
+ */
+export function missedQuest(week, today, missed, opt = {}) {
+  if (!missed.some((i) => isTraining(week[i]))) return null;
+  const plan = shiftWeek(week, today, missed, opt);
+  const session = plan.first;
+  const status =
+    plan.day === today ? "ready" : plan.day === null ? "full" : "later";
+  const base = [...week];
+  for (const i of missed) base[i] = "rest";
+  let run = 1;
+  for (let k = today - 1; k >= 0 && isTraining(base[k]); k--) run++;
+  const why =
+    status === "ready"
+      ? null
+      : (opt.blocked ?? []).includes(today)
+        ? "blocked"
+        : today > 0 && backToBack(base[today - 1], session)
+          ? "recover"
+          : run > maxRunOf(week)
+            ? "run"
+            : today === 6 && opt.next && backToBack(session, opt.next[0])
+              ? "next"
+              : "fit";
+  const anyway =
+    status === "ready"
+      ? plan
+      : shiftWeek(week, today, missed, { ...opt, pin: today, blocked: [] });
+  return {
+    status,
+    session,
+    day: plan.day,
+    why,
+    plan,
+    anyway,
+    warnings: weekWarnings(anyway.week, today, opt.next, week),
+  };
+}
+/** Swap two days of this week. Returns the new week and whether it puts two sessions for
+ * the same region on consecutive days (a warning, not a block). */
+export function swapDays(week, a, b) {
+  const out = [...week];
+  [out[a], out[b]] = [out[b], out[a]];
+  const close = out.some((m, i) => i > 0 && backToBack(out[i - 1], m));
+  return { week: out, close };
 }

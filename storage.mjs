@@ -230,6 +230,18 @@ export function validate(s) {
     )
       throw Error("Invalid muscle weights.");
   }
+  // This-week-only plans, keyed by the Monday of the week; and the last day whose missed
+  // session the player let go (older backups stored the Monday of that week, read the same way).
+  if (
+    s.weekShifts !== undefined &&
+    (!s.weekShifts ||
+      typeof s.weekShifts !== "object" ||
+      Array.isArray(s.weekShifts) ||
+      !Object.entries(s.weekShifts).every(([d, w]) => date(d) && weekOk(w)))
+  )
+    throw Error("Invalid this-week schedule.");
+  if (s.missSkip !== undefined && s.missSkip !== null && !date(s.missSkip))
+    throw Error("Invalid this-week schedule.");
   if (
     s.programSwaps !== undefined &&
     (!s.programSwaps ||

@@ -14,7 +14,12 @@ import {
 import { renderTransformation, activeProject } from "./transformation.mjs";
 import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
 import { macroPicker, macroLabel } from "./macros.mjs";
-import { sessionReport, WEEKLY_GAIN } from "./report.mjs";
+import {
+  sessionReport,
+  WEEKLY_GAIN,
+  weeklyReport,
+  weekStart,
+} from "./report.mjs";
 import {
   schedule,
   trainingDays,
@@ -27,6 +32,14 @@ import {
   readiness,
   session,
   progression,
+  nextLoad,
+  shiftWeek,
+  swapDays,
+  missedQuest,
+  weekWarnings,
+  regionOf,
+  itemRange,
+  phaseRules,
   estimateMax,
   volume,
   nutrition,
@@ -47,7 +60,7 @@ import {
   suggestTargets,
   BASELINE_LIFTS,
 } from "./engine.mjs";
-import { phaseNames, phaseReview } from "./phases.mjs";
+import { phaseNames, phaseReview, phaseDaysLeft } from "./phases.mjs";
 import {
   exercises,
   loadText,
@@ -103,9 +116,7 @@ function liveDate() {
       const running =
         Date.now() - v.start < 6 * 3600e3 &&
         state?.sets?.some((s) => s.date === v.date) &&
-        !state?.quests?.some(
-          (q) => q.date === v.date && q.kind === "training",
-        );
+        !state?.quests?.some((q) => q.date === v.date && q.kind === "training");
       if (running) return v.date;
       localStorage.removeItem(WORKOUT_KEY);
     }
@@ -198,6 +209,7 @@ const onDate = (key, d = date) => state[key].filter((x) => x.date === d);
 function go(v) {
   page = v;
   previewDay = null;
+  missPick = false;
   drawerOpen = false;
   focusMission = false;
   window.scrollTo(0, 0);
@@ -213,7 +225,7 @@ function context() {
     state.profile.minutes,
     r,
     exercises,
-    state.profile.week,
+    weekOfDate(state, date),
     standingSwaps(state, date),
     state.phase?.level || 0,
     activeProject(state).ref,
@@ -223,10 +235,13 @@ function context() {
 }
 /** Swaps that apply on a date: bodyweight preference, then the player's standing
  * swaps for that session type, then one-off swaps made on the day itself. */
+/** The plan for the week that contains `d`: a this-week-only change if one was made
+ * (moved or swapped sessions), otherwise the player's normal weekly schedule. */
+function weekOfDate(s, d) {
+  return s.weekShifts?.[weekStart(d)] ?? s.profile?.week ?? schedule;
+}
 function standingSwaps(s, d) {
-  const day = (s.profile?.week ?? schedule)[
-    (new Date(d + "T12:00:00").getDay() + 6) % 7
-  ];
+  const day = weekOfDate(s, d)[(new Date(d + "T12:00:00").getDay() + 6) % 7];
   return {
     ...(s.bwLifts ? BW_SWAPS : {}),
     ...(s.programSwaps?.[day] || {}),
@@ -251,14 +266,36 @@ function totals(d) {
     { protein: 0, kcal: 0, cost: 0 },
   );
 }
-function questStreak() {
-  return streak(
-    state.quests.map((q) => q.date),
-    state.profile?.week ?? schedule,
-    date,
-  );
+/** Day of the week, 0 = Monday. */
+const dayIdx = (d) => (new Date(d + "T12:00:00").getDay() + 6) % 7;
+/** The plan for a day as the streak sees it: a planned training day whose check-in said
+ * not to train (low readiness or symptoms) counts as a recovery day — the app told the
+ * player to rest, so it neither uses the shield nor breaks the streak. */
+function streakMode(iso, i) {
+  const m = weekOfDate(state, iso)[i];
+  if (!isTrainingMode(m)) return m;
+  const check = onDate("recovery", iso)[0];
+  return check &&
+    !["ready", "reduce"].includes(readiness(check, state.recovery).mode)
+    ? "recovery"
+    : m;
 }
-function xp() {
+/** Streak, rebuilt from the records; cached until the state or the day changes. */
+let streakCache = { of: null, date: "", run: streak([], [], date) };
+function questStreak() {
+  if (streakCache.of !== state || streakCache.date !== date)
+    streakCache = {
+      of: state,
+      date,
+      run: streak(
+        state.quests.map((q) => q.date),
+        streakMode,
+        date,
+      ),
+    };
+  return streakCache.run;
+}
+function xp(from = "", to = "9999") {
   const { bonus } = questStreak();
   return achievements(
     [
@@ -267,24 +304,26 @@ function xp() {
           state[k].map((x) => x.date),
         ),
       ),
-    ].map((d) => {
-      const sum = totals(d);
-      const quest = onDate("quests", d)[0];
-      return {
-        done: Boolean(quest),
-        kind: quest?.kind,
-        partial: quest?.partial === true,
-        bonus: bonus[d] ?? 0,
-        side: onDate("sides", d).reduce(
-          (a, x) => a + (SIDE_QUESTS[x.kind]?.xp ?? 0),
-          0,
-        ),
-        measure: onDate("measures", d).length > 0,
-        protein: sum.protein >= nutrition(state.profile).protein,
-        calorie:
-          Math.abs(sum.kcal - state.profile.kcal) <= state.profile.kcal * 0.1,
-      };
-    }),
+    ]
+      .filter((d) => d >= from && d <= to)
+      .map((d) => {
+        const sum = totals(d);
+        const quest = onDate("quests", d)[0];
+        return {
+          done: Boolean(quest),
+          kind: quest?.kind,
+          partial: quest?.partial === true,
+          bonus: bonus[d] ?? 0,
+          side: onDate("sides", d).reduce(
+            (a, x) => a + (SIDE_QUESTS[x.kind]?.xp ?? 0),
+            0,
+          ),
+          measure: onDate("measures", d).length > 0,
+          protein: sum.protein >= nutrition(state.profile).protein,
+          calorie:
+            Math.abs(sum.kcal - state.profile.kcal) <= state.profile.kcal * 0.1,
+        };
+      }),
   );
 }
 const hunterRank = () =>
@@ -503,7 +542,7 @@ function record(key, data, unique = false) {
           s.profile.minutes,
           r,
           exercises,
-          s.profile.week,
+          weekOfDate(s, date),
           standingSwaps(s, date),
           s.phase?.level || 0,
           activeProject(s).ref,
@@ -612,8 +651,36 @@ function select(p, k, label, options, value) {
   if (value != null) s.value = value;
   return s;
 }
+/** What the level stands for: how long and how often the player has shown up. */
+function dedication() {
+  const dates = state.quests
+    .map((q) => q.date)
+    .filter((d) => d <= date)
+    .sort();
+  const weeks = dates.length
+    ? Math.floor(daysBetween(date, dates[0]) / 7) + 1
+    : 0;
+  const sessions = state.quests.filter(
+    (q) => q.kind === "training" && q.date <= date,
+  ).length;
+  return { weeks, sessions };
+}
+const dedicationText = (short = false) => {
+  const d = dedication();
+  if (short)
+    return d.weeks
+      ? t(d.weeks + " weeks in", "ทุ่มเท " + d.weeks + " สัปดาห์")
+      : "";
+  return d.weeks
+    ? t(
+        d.weeks + " weeks of dedication · " + d.sessions + " sessions",
+        "ทุ่มเทมา " + d.weeks + " สัปดาห์ · " + d.sessions + " เซสชัน",
+      )
+    : t("Your dedication starts today", "เริ่มนับความทุ่มเทวันนี้");
+};
 function uiContext() {
   return {
+    dedicationText,
     main,
     state,
     t,
@@ -871,7 +938,10 @@ function render() {
   const group = el("div", head);
   el("h1", group, t(...titles[page]));
   if (page === "home") el("small", head, "BECOME YOUR STRONGEST SELF", "motto");
-  if (["home", "training"].includes(page) && !focusMission) backupReminder();
+  if (["home", "training"].includes(page) && !focusMission) {
+    backupReminder();
+    missedQuestCard(main);
+  }
   if (
     !state.profile &&
     !["settings", "science", "library", "home"].includes(page)
@@ -1110,7 +1180,7 @@ async function finishWorkout(complete) {
   const afterBurst = () =>
     document.querySelector(".xp-burst")
       ? setTimeout(afterBurst, 200)
-      : showReport();
+      : showReport(date, weekEndCheck);
   setTimeout(afterBurst, 100);
 }
 /** Session report (option C): grade, XP, volume and RIR, records, progress counts,
@@ -1127,7 +1197,7 @@ function planFor(d) {
     state.profile.minutes,
     r,
     exercises,
-    state.profile.week,
+    weekOfDate(state, d),
     standingSwaps(state, d),
     state.phase?.level || 0,
     activeProject(state).ref,
@@ -1150,7 +1220,17 @@ function planFor(d) {
   return { r, plan };
 }
 /** Report for a date with logged training, or null. */
+/** Session reports are pure functions of the records: cached until the state changes. */
+let reportCache = { of: null, date: "", map: new Map() };
 function reportFor(d) {
+  if (reportCache.of !== state || reportCache.date !== date)
+    reportCache = { of: state, date, map: new Map() };
+  // Today's plan can depend on choices not stored yet (context()), so it is never cached.
+  if (d === date) return buildReport(d);
+  if (!reportCache.map.has(d)) reportCache.map.set(d, buildReport(d));
+  return reportCache.map.get(d);
+}
+function buildReport(d) {
   const { r, plan } = planFor(d);
   const quest = onDate("quests", d).find((q) => q.kind === "training");
   if (!plan.items.length || (!quest && !onDate("sets", d).length)) return null;
@@ -1178,7 +1258,7 @@ const dayLabel = (d) =>
     state.lang === "th" ? "th-TH" : "en-GB",
     { weekday: "short", day: "numeric", month: "short" },
   );
-function showReport(d = date) {
+function showReport(d = date, onClose = () => {}) {
   const found = reportFor(typeof d === "string" ? d : date);
   if (!found) return;
   const { plan, quest, rep } = found;
@@ -1330,6 +1410,17 @@ function showReport(d = date) {
     );
   }
   const raise = rep.items.filter((i) => i.next.action === "increase");
+  const lower = rep.items.filter((i) => i.next.action === "decrease");
+  if (lower.length)
+    el(
+      "p",
+      win,
+      t(
+        "Too heavy for the rep range. Next time: ",
+        "หนักเกินช่วงครั้ง ครั้งหน้าลดเป็น: ",
+      ) + lower.map((i) => name(i.id) + " " + i.next.load + " kg").join(" · "),
+      "report-next down",
+    );
   el(
     "p",
     win,
@@ -1341,6 +1432,344 @@ function showReport(d = date) {
             "ใช้น้ำหนักเดิม แล้วพยายามเพิ่มจำนวนครั้ง",
           )),
     "report-next",
+  );
+  const close = el("button", win, t("Close", "ปิด"), "primary");
+  close.type = "button";
+  const done = () => {
+    back.remove();
+    document.removeEventListener("keydown", key);
+    onClose();
+  };
+  const key = (e) => {
+    if (e.key === "Escape") done();
+  };
+  document.addEventListener("keydown", key);
+  close.onclick = done;
+  back.onclick = (e) => {
+    if (e.target === back) done();
+  };
+  close.focus();
+}
+/** Weekly summary (option B with A details): rebuilt from the week's session reports. */
+const WEEK_KEY = "self-leveling-week-seen";
+const isTrainingMode = (m) => m !== "rest" && m !== "recovery";
+/** Weekly summaries are rebuilt from the records; cached until the state changes (every
+ * save replaces the state object), so the history page does not recompute each week. */
+let weekCache = { of: null, map: new Map() };
+function weekSummary(start) {
+  if (weekCache.of !== state || weekCache.date !== date)
+    weekCache = { of: state, date, map: new Map() };
+  // The current week includes today, whose report is not cached either.
+  if (start === weekStart(date)) return buildWeek(start);
+  if (!weekCache.map.has(start)) weekCache.map.set(start, buildWeek(start));
+  return weekCache.map.get(start);
+}
+function buildWeek(start) {
+  const daysOf = (s) => Array.from({ length: 7 }, (_, i) => shiftDay(s, i));
+  const trained = (d) => onDate("quests", d).some((q) => q.kind === "training");
+  const sessionsOf = (s) =>
+    daysOf(s)
+      .filter((d) => d <= date && trained(d))
+      .map((d) => reportFor(d)?.rep)
+      .filter(Boolean);
+  const isLight = (s) => daysOf(s).some((d) => deloadActive(state.deload, d));
+  const sessions = sessionsOf(start);
+  if (!sessions.length) return null;
+  // Compare with the latest earlier week that had training and was not a light week.
+  let prevStart = null;
+  let prevSessions = [];
+  for (let k = 1; k <= 4 && !prevStart; k++) {
+    const s = shiftDay(start, -7 * k);
+    const list = isLight(s) ? [] : sessionsOf(s);
+    if (list.length) [prevStart, prevSessions] = [s, list];
+  }
+  const week = weekOfDate(state, start);
+  // Planned training days the check-in turned into rest days (the app said not to train).
+  const excused = daysOf(start).filter((d, i) => {
+    if (d > date || trained(d) || !isTrainingMode(week[i])) return false;
+    const check = onDate("recovery", d)[0];
+    return (
+      Boolean(check) &&
+      !["ready", "reduce"].includes(readiness(check, state.recovery).mode)
+    );
+  }).length;
+  const d = state.deload;
+  return weeklyReport({
+    start,
+    week,
+    sessions,
+    prevSessions,
+    prevStart: prevStart ?? undefined,
+    skipDates: d?.start
+      ? Array.from({ length: daysBetween(d.end, d.start) + 1 }, (_, i) =>
+          shiftDay(d.start, i),
+        )
+      : [],
+    excused,
+    deload: isLight(start),
+    sets: state.sets,
+    library: exercises,
+    bodyweight: currentWeight(),
+    xp: xp(start, shiftDay(start, 6)).xp,
+  });
+}
+function markWeekSeen(start) {
+  try {
+    if ((localStorage.getItem(WEEK_KEY) || "") < start)
+      localStorage.setItem(WEEK_KEY, start);
+  } catch {
+    /* Storage can be unavailable; the summary simply shows again. */
+  }
+}
+/** After a finished session: open the weekly summary when no training day is left this week. */
+function weekEndCheck() {
+  const week = weekOfDate(state, date);
+  const idx = (new Date(date + "T12:00:00").getDay() + 6) % 7;
+  if (week.slice(idx + 1).some(isTrainingMode)) return;
+  showWeekly(weekStart(date));
+}
+/** On opening the app in a new week: last week's summary, once, if it was never shown. */
+function pendingWeekly() {
+  const prev = shiftDay(weekStart(date), -7);
+  let seen = "";
+  try {
+    seen = localStorage.getItem(WEEK_KEY) || "";
+  } catch {
+    return;
+  }
+  if (seen >= prev || !weekSummary(prev)) return;
+  showWeekly(prev);
+}
+function showWeekly(start) {
+  const w = weekSummary(start);
+  if (!w) return;
+  markWeekSeen(start);
+  const name = (id) => langName(exercises.find((e) => e.id === id));
+  const muscleName = (m) => {
+    const e = exercises.find((x) => x.primary === m);
+    return e ? (state.lang === "th" ? e.primaryTh : e.primaryEn) : m;
+  };
+  const pct = (x) => (x >= 0 ? "+" : "") + Math.round(x * 1000) / 10 + " %";
+  const first = state.quests
+    .filter((q) => q.kind === "training")
+    .reduce((a, q) => (q.date < a ? q.date : a), start);
+  const number = Math.round(daysBetween(start, weekStart(first)) / 7) + 1;
+  const range = dayLabel(w.start) + " – " + dayLabel(w.end);
+  const back = el("div", document.body, undefined, "sys-modal");
+  const win = el(
+    "div",
+    back,
+    undefined,
+    "sys-window report-window week-window",
+  );
+  win.setAttribute("role", "dialog");
+  win.setAttribute("aria-modal", "true");
+  win.setAttribute("aria-labelledby", "week-title");
+  el(
+    "small",
+    win,
+    "SYSTEM · " + t("WEEKLY REPORT", "สรุปประจำสัปดาห์"),
+    "sys-tag",
+  );
+  const h = el(
+    "h2",
+    win,
+    "⚔️ WEEK " +
+      number +
+      (w.deload ? " · LIGHT WEEK" : w.cleared ? " CLEARED" : " REPORT"),
+    "week-title" + (w.cleared ? " cleared" : ""),
+  );
+  h.id = "week-title";
+  el("small", win, range, "kicker");
+  const stars = el(
+    "p",
+    win,
+    "★".repeat(w.stars) + "☆".repeat(Math.max(0, w.plannedDays - w.stars)),
+    "week-stars",
+  );
+  stars.setAttribute(
+    "aria-label",
+    w.doneDays + "/" + w.plannedDays + t(" days", " วัน"),
+  );
+  el(
+    "p",
+    win,
+    w.doneDays +
+      "/" +
+      w.plannedDays +
+      t(" training days", " วันฝึก") +
+      (w.excused
+        ? t(
+            " · " + w.excused + " rest day(s) set by your check-in",
+            " · พัก " + w.excused + " วันตามผลเช็กความพร้อม",
+          )
+        : "") +
+      (w.cleared ? " ✓" : ""),
+    "muted",
+  );
+  const tiles = el("div", win, undefined, "report-tiles");
+  const tile = (label, value, sub, cls = "") => {
+    const d = el("div", tiles);
+    el("small", d, label);
+    el("b", d, value);
+    if (sub) el("span", d, sub, cls);
+  };
+  tile("EXP", "+" + w.xp, t("this week", "สัปดาห์นี้"));
+  tile(
+    t("Volume", "ปริมาณรวม"),
+    w.volume.toLocaleString() + " kg",
+    w.deload
+      ? t("light week, as planned", "สัปดาห์เบาตามแผน")
+      : w.volumeChange === null
+        ? number === 1
+          ? t("first week", "สัปดาห์แรก")
+          : t("no earlier week to compare", "ไม่มีสัปดาห์ก่อนหน้าให้เทียบ")
+        : pct(w.volumeChange) +
+          " " +
+          (w.prevStart === shiftDay(w.start, -7)
+            ? t("vs last week", "จากสัปดาห์ก่อน")
+            : t("vs week of ", "เทียบสัปดาห์ ") + dayLabel(w.prevStart)),
+    w.deload || w.volumeChange === null
+      ? ""
+      : w.volumeChange >= 0
+        ? "up"
+        : "down",
+  );
+  if (w.boss)
+    el(
+      "p",
+      win,
+      "👑 Boss lift: " +
+        name(w.boss.id) +
+        " " +
+        w.boss.best.load +
+        " kg × " +
+        w.boss.best.reps +
+        " (1RM " +
+        pct(w.boss.change) +
+        ")",
+      "week-boss",
+    );
+  // Biggest records first; three up front, the rest under the details.
+  const prs = [...w.prs].sort(
+    (a, b) => (b.change ?? 0) - (a.change ?? 0) || b.best.e1rm - a.best.e1rm,
+  );
+  const prLine = (parent, p) =>
+    el(
+      "p",
+      parent,
+      "★ " +
+        t("New record: ", "สถิติใหม่: ") +
+        name(p.id) +
+        " " +
+        p.best.load +
+        " kg × " +
+        p.best.reps,
+      "report-pr",
+    );
+  for (const p of prs.slice(0, 3)) prLine(win, p);
+  if (prs.length > 3)
+    el(
+      "p",
+      win,
+      "+" +
+        (prs.length - 3) +
+        t(" more records in details", " สถิติ ดูในรายละเอียด"),
+      "muted",
+    );
+  el(
+    "p",
+    win,
+    w.weak.length
+      ? t("Weak point: ", "จุดอ่อน: ") +
+          w.weak
+            .map(
+              (m) =>
+                muscleName(m.muscle) +
+                " " +
+                t("missed ", "ขาด ") +
+                (m.planned - m.done) +
+                t(" sets", " เซต"),
+            )
+            .join(" · ")
+      : t("Every planned set done ✓", "ทำเซตครบทุกกล้ามตามแผน ✓"),
+    w.weak.length ? "report-next down" : "report-next up",
+  );
+  // Details (option A): sessions, every exercise and sets per muscle.
+  const more = el("details", win, undefined, "report-list");
+  el("summary", more, t("See details", "ดูรายละเอียด"));
+  const chips = el("div", more, undefined, "week-grades");
+  for (const g of w.grades) {
+    const c = el("button", chips, undefined, "week-grade grade-" + g.grade);
+    c.type = "button";
+    el("b", c, g.grade);
+    el("span", c, dayLabel(g.date));
+    c.onclick = () => showReport(g.date);
+  }
+  if (prs.length > 3) {
+    el("h3", more, t("All records", "สถิติใหม่ทั้งหมด"));
+    for (const p of prs.slice(3)) prLine(more, p);
+  }
+  el("h3", more, t("Exercises vs last week", "แต่ละท่าเทียบสัปดาห์ก่อน"));
+  for (const e of w.exercises) {
+    const r = el("div", more, undefined, "report-row");
+    el("span", r, name(e.id));
+    el(
+      "b",
+      r,
+      e.best.load +
+        " × " +
+        e.best.reps +
+        (e.status === "light"
+          ? " · " + t("light", "เบา")
+          : e.change === null
+            ? " · " + t("new", "ใหม่")
+            : " · " +
+              { up: "↑", down: "↓", same: "=" }[e.status] +
+              " " +
+              pct(e.change)),
+      e.status === "new" || e.status === "light" ? "same" : e.status,
+    );
+  }
+  el("h3", more, t("Sets per muscle", "เซตต่อกล้ามเนื้อ"));
+  for (const m of w.muscles) {
+    const r = el("div", more, undefined, "report-row week-muscle");
+    el("span", r, muscleName(m.muscle));
+    const bar = el("i", r, undefined, "week-bar");
+    const fill = el("i", bar);
+    fill.style.width =
+      Math.round((m.done / Math.max(1, m.planned)) * 100) + "%";
+    el(
+      "b",
+      r,
+      m.done + "/" + m.planned + (m.done >= m.planned ? " ✓" : " ⚠"),
+      m.done >= m.planned ? "up" : "down",
+    );
+  }
+  el(
+    "p",
+    win,
+    t("Next week: ", "สัปดาห์หน้า: ") +
+      (w.deload
+        ? t(
+            "back to normal sets with the same loads.",
+            "กลับมาฝึกจำนวนเซตปกติ ใช้น้ำหนักเดิม",
+          )
+        : !w.cleared
+          ? t(
+              "aim for all " + w.plannedDays + " training days.",
+              "พยายามฝึกให้ครบ " + w.plannedDays + " วัน",
+            )
+          : w.weak.length
+            ? t(
+                "finish every set for the weak point.",
+                "ทำเซตให้ครบในกล้ามที่ยังขาด",
+              )
+            : t(
+                "keep going and follow the loads the app suggests.",
+                "ทำต่อแบบนี้ และเพิ่มน้ำหนักตามที่แอปแนะนำ",
+              )),
+    "report-note",
   );
   const close = el("button", win, t("Close", "ปิด"), "primary");
   close.type = "button";
@@ -1422,7 +1851,7 @@ function focusWorkout(plan, active, finished) {
       " / " +
       active.count +
       " · " +
-      e.range.join("–") +
+      itemRange(active, e).join("–") +
       " " +
       t("reps", "ครั้ง") +
       " · RIR " +
@@ -1655,7 +2084,7 @@ function focusPreview(card, plan, item, finished) {
       " · " +
       item.count +
       " × " +
-      e.range.join("–") +
+      itemRange(item, e).join("–") +
       " " +
       t("reps", "ครั้ง") +
       " · RIR " +
@@ -1803,7 +2232,7 @@ function swapPicker(plan, item, options) {
   back.onclick = (e) => {
     if (e.target === back) close();
   };
-  const day = (state.profile?.week ?? schedule)[
+  const day = weekOfDate(state, date)[
     (new Date(date + "T12:00:00").getDay() + 6) % 7
   ];
   const list = el("div", win, undefined, "swap-list");
@@ -1887,6 +2316,22 @@ function training() {
       run.current +
       " " +
       t(run.current === 1 ? "day" : "days", "วัน"),
+  );
+  // This week's streak shield: one missed training day per week keeps the streak.
+  const usedOn = shieldOf(weekStart(date));
+  const guard = el("span", reward, undefined, "streak-chip shield-chip");
+  if (!usedOn) guard.classList.add("lit");
+  icon(guard, "shield");
+  el(
+    "span",
+    guard,
+    usedOn
+      ? t("Shield used", "ใช้โล่แล้ว") + " · " + shortDay(dayIdx(usedOn))
+      : t("Shield ready", "โล่พร้อม"),
+  );
+  guard.title = t(
+    "One missed training day a week keeps your streak. Rest and recovery days count by themselves.",
+    "พลาดวันฝึกได้ 1 วันต่อสัปดาห์โดยสตรีคไม่ดับ วันพักและวันฟื้นตัวนับให้เอง",
   );
   const started = workoutStart();
   if (started && !doneToday && plan.items.length) {
@@ -2083,7 +2528,7 @@ function training() {
       p,
       item.count +
         " × " +
-        e.range.join("–") +
+        itemRange(item, e).join("–") +
         " · " +
         item.rir +
         " RIR · " +
@@ -2106,7 +2551,7 @@ function training() {
       const sets = previous.filter((s) => s.date === previous[0].date),
         action = progression(
           sets,
-          e,
+          { ...e, range: itemRange(item, e) },
           item.count,
           r,
           state.profile.increment,
@@ -2129,15 +2574,17 @@ function training() {
           "Maintain load and build reps within range.",
           "คงน้ำหนักและค่อย ๆ เพิ่มครั้ง",
         ],
+        decrease: [
+          "Every set fell short of the rep range. Lighter load",
+          "ทุกเซตได้ครั้งไม่ถึงช่วงที่กำหนด ลดน้ำหนักเป็น",
+        ],
         unknown: ["No working set recorded.", "ยังไม่มีเซตจริง"],
       };
       row(
         p,
         t(...why[action]) +
-          (action === "increase"
-            ? " " +
-              (sets.find((s) => !s.warmup).load + state.profile.increment) +
-              " kg"
+          (action === "increase" || action === "decrease"
+            ? " " + nextLoad(sets, e, action, state.profile.increment) + " kg"
             : ""),
       );
     }
@@ -2645,6 +3092,7 @@ function status() {
     if (rank === (hunter?.rank ?? "E")) badge.classList.add("active");
   }
   metric(b, t("Level", "เลเวล"), player.level);
+  el("small", b, dedicationText(), "dedication");
   meter(b, player.xp % 300, 300);
   el(
     "small",
@@ -2780,10 +3228,48 @@ function status() {
   const phase = box(main, t("Training phase", "ระยะการฝึก"));
   row(phase, t(...phaseNames[state.phase?.level ?? 0]));
   const review = phaseReview(state, date);
+  const level = Math.min(state.phase?.level ?? 0, 4);
+  const does = (l) => {
+    const r = phaseRules[l];
+    return [
+      t(
+        r.prioritySets ? "first two lifts 3 sets" : "2 sets per lift",
+        r.prioritySets ? "2 ท่าแรก 3 เซต" : "ทุกท่า 2 เซต",
+      ),
+      l === 0 ? "RIR 3" : "RIR 2",
+      r.vTaper ? t("+1 set shoulders & back", "ไหล่และหลัง +1 เซต") : "",
+      r.heavyRange
+        ? t("main compounds 5–8 reps", "ท่าหลัก compound 5–8 ครั้ง")
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  msg(phase, t("This phase: ", "ระยะนี้: ") + does(level));
+  if (level < 4)
+    msg(
+      phase,
+      t("Next: ", "ระยะถัดไป: ") +
+        t(...phaseNames[level + 1]) +
+        " — " +
+        does(level + 1),
+    );
   const why = {
     history: [
       "Review after eight completed sessions in this phase.",
       "ประเมินหลังจบแปดครั้งในระยะนี้",
+    ],
+    time: [
+      "At least " +
+        phaseRules[level].minWeeks +
+        " weeks in this phase: " +
+        phaseDaysLeft(state, date) +
+        " days to go.",
+      "ต้องอยู่ในระยะนี้อย่างน้อย " +
+        phaseRules[level].minWeeks +
+        " สัปดาห์ เหลืออีก " +
+        phaseDaysLeft(state, date) +
+        " วัน",
     ],
     recovery: ["Review your recovery check-in first.", "ประเมินการฟื้นตัวก่อน"],
     technique: [
@@ -2791,8 +3277,8 @@ function status() {
       "ทบทวนความปวด ประวัติเซต และเทคนิค",
     ],
     performance: [
-      "More repeated performance observations are needed.",
-      "ต้องมีผลจากการฝึกซ้ำเพิ่มเติม",
+      "Needs estimated 1RM up 5 % or more on at least two compound lifts during this phase.",
+      "ต้องมีท่า compound อย่างน้อย 2 ท่าที่ 1RM โดยประมาณขึ้น 5 % ขึ้นไปในระยะนี้",
     ],
     eligible: [
       "Session history supports a phase review.",
@@ -3033,7 +3519,31 @@ function historyItems(b) {
     return;
   }
   const list = el("div", b, undefined, "history-list");
+  let shownWeek = "";
   for (const d of historyAll ? dates : dates.slice(0, 14)) {
+    const ws = weekStart(d);
+    if (ws !== shownWeek) {
+      shownWeek = ws;
+      const w = weekSummary(ws);
+      if (w) {
+        const head = el("button", list, undefined, "history-week");
+        head.type = "button";
+        el(
+          "b",
+          head,
+          "⚔️ " +
+            t("Week of ", "สัปดาห์ ") +
+            dayLabel(ws) +
+            " · " +
+            w.doneDays +
+            "/" +
+            w.plannedDays +
+            t(" days", " วัน"),
+        );
+        el("span", head, w.volume.toLocaleString() + " kg · +" + w.xp + " XP");
+        head.onclick = () => showWeekly(ws);
+      }
+    }
     const quest = onDate("quests", d)[0];
     const found = reportFor(d);
     const item = el(found ? "button" : "div", list, undefined, "history-item");
@@ -3078,8 +3588,489 @@ function historyItems(b) {
       render();
     });
 }
+/** Save a this-week-only plan (dropping ones older than 8 weeks). */
+function saveThisWeek(w) {
+  const ws = weekStart(date);
+  return save((s) => {
+    s.weekShifts = Object.fromEntries(
+      Object.entries(s.weekShifts ?? {}).filter(
+        ([k]) => k >= shiftDay(ws, -56),
+      ),
+    );
+    s.weekShifts[ws] = w;
+  });
+}
+const trainedOn = (d) => onDate("quests", d).some((q) => q.kind === "training");
+/** Chip when this week's plan was changed (moved or made-up sessions), with undo. */
+function thisWeekTools(b) {
+  const ws = weekStart(date);
+  if (!state.weekShifts?.[ws]) return;
+  const chip = el("div", b, undefined, "week-shift");
+  el(
+    "span",
+    chip,
+    t(
+      "This week's plan was changed. Next week goes back to your normal schedule.",
+      "แผนสัปดาห์นี้ถูกปรับ สัปดาห์หน้ากลับเป็นตารางปกติเอง",
+    ),
+  );
+  // Once a moved session has been trained, undo would bring back a "missed" day that was
+  // in fact made up, so the change stays.
+  const normal = state.profile?.week ?? schedule;
+  const locked = state.weekShifts[ws].some(
+    (m, i) => m !== normal[i] && trainedOn(shiftDay(ws, i)),
+  );
+  if (!locked)
+    btn(chip, t("Undo", "คืนค่าเดิม"), () =>
+      save((s) => {
+        delete s.weekShifts[ws];
+      }),
+    );
+}
+const SHORT_DAYS = {
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  th: ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."],
+};
+const shortDay = (i) => SHORT_DAYS[state.lang === "th" ? "th" : "en"][i];
+const FULL_DAYS = {
+  en: [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ],
+  th: ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"],
+};
+const fullDay = (i) => FULL_DAYS[state.lang === "th" ? "th" : "en"][i];
+const questOn = (d) => onDate("quests", d).length > 0;
+const firstQuestDate = () =>
+  state.quests.reduce((m, q) => (!m || q.date < m ? q.date : m), "");
+/** Planned training days of the week starting `ws`, before `until`, that were not
+ * trained: from the first quest on, after the last miss the player let go, and not days
+ * stopped for symptoms or pain (those need a review, not a make-up). */
+function missedIn(ws, until) {
+  const first = firstQuestDate();
+  if (!first) return [];
+  const week = weekOfDate(state, ws);
+  return week
+    .map((_, i) => i)
+    .filter((i) => {
+      const d = shiftDay(ws, i);
+      if (
+        d >= until ||
+        d < first ||
+        d <= (state.missSkip ?? "") ||
+        !isTrainingMode(week[i]) ||
+        trainedOn(d)
+      )
+        return false;
+      const check = onDate("recovery", d)[0];
+      return !(
+        (check && readiness(check, state.recovery).mode === "stop") ||
+        onDate("sets", d).some((x) => x.pain)
+      );
+    });
+}
+/** Whole days since the last session for the same muscles, within 4 weeks (null if none). */
+function daysSinceRegion(mode, before) {
+  const want = regionOf(mode);
+  for (let k = 1; k <= 28; k++) {
+    const d = shiftDay(before, -k);
+    if (!trainedOn(d)) continue;
+    if (regionOf(weekOfDate(state, d)[dayIdx(d)]).some((r) => want.includes(r)))
+      return k;
+  }
+  return null;
+}
+const regionName = (mode) => {
+  const r = regionOf(mode);
+  return r.length > 1
+    ? t("Whole body", "ทั้งตัว")
+    : r[0] === "upper"
+      ? t("Upper body", "ช่วงบน")
+      : t("Legs", "ขา");
+};
+/** Whether this week's streak shield is free, or used on which day. */
+function shieldOf(ws) {
+  const used = questStreak().shielded.find(
+    (d) => d >= ws && d <= shiftDay(ws, 6),
+  );
+  return used ?? null;
+}
+/** One line per day the new plan changes, e.g. "Fri → Rest · Sat → Lower B". */
+function planChanges(from, to, start) {
+  return to
+    .map((m, i) => [m, i])
+    .filter(([m, i]) => i >= start && m !== from[i])
+    .map(([m, i]) => shortDay(i) + " → " + t(...days[m]))
+    .join(" · ");
+}
+let missPick = false;
+/** SYSTEM card for a missed quest, at the top of Home and Training. Science basis: weekly
+ * sets per muscle drive growth (Pelland 2026), so a session missed this week is made up
+ * this week when the same muscles can still get about 48 h between sessions (training
+ * near failure can slow recovery for 24–48 h, Morán-Navarro 2017). Last week's misses are
+ * closed, not chased: a short gap does not cost muscle (Coleman 2024). */
+function missedQuestCard(parent) {
+  if (!state.profile) return;
+  const r = context().r;
+  if (r.mode === "stop") return;
+  const ws = weekStart(date);
+  const today = dayIdx(date);
+  if (!trainedOn(date)) {
+    const week = weekOfDate(state, date);
+    const next = weekOfDate(state, shiftDay(ws, 7));
+    const missed = missedIn(ws, date);
+    const blocked = ["recover", "reassess"].includes(r.mode) ? [today] : [];
+    const q = missedQuest(week, today, missed, { next, blocked });
+    if (q)
+      return makeupCard(parent, q, { week, next, missed, blocked, ws, today });
+  }
+  const thisWeekTrained = Array.from({ length: today + 1 }, (_, i) =>
+    shiftDay(ws, i),
+  ).some(trainedOn);
+  if (thisWeekTrained) return;
+  const prev = shiftDay(ws, -7);
+  const old = missedIn(prev, ws);
+  if (old.length) expiredCard(parent, prev, old);
+}
+function missedHead(card, title) {
+  el("small", card, "SYSTEM", "sys-tag");
+  el("p", card, title, "missed-kicker");
+}
+function makeupCard(parent, q, { week, next, missed, blocked, ws, today }) {
+  const card = el(
+    "section",
+    parent,
+    undefined,
+    "missed-card" + (q.status === "ready" ? "" : " warn"),
+  );
+  card.id = "missed-quest";
+  missedHead(card, t("Missed quest", "ภารกิจที่พลาด"));
+  el("h3", card, t(...days[q.session]));
+  // The day it was planned: the latest missed day with this session.
+  const from = [...missed].reverse().find((i) => week[i] === q.session);
+  const when =
+    from === today - 1
+      ? t("yesterday", "เมื่อวาน")
+      : t("on ", "เมื่อวัน") + fullDay(from);
+  const dayName = (j) =>
+    j === today + 1
+      ? t("tomorrow", "พรุ่งนี้") + " (" + fullDay(j) + ")"
+      : t("", "วัน") + fullDay(j);
+  const ask = {
+    ready: t(
+      "You missed this quest " + when + ". Take it on today?",
+      "คุณพลาดภารกิจนี้" + when + " จะทำภารกิจนี้วันนี้ไหม?",
+    ),
+    later: t(
+      "You missed this quest " + when + ". Best day to make it up: ",
+      "คุณพลาดภารกิจนี้" + when + " วันที่เหมาะจะชดเชย: ",
+    ),
+    full: t(
+      "You missed this quest " +
+        when +
+        ". No day left this week keeps the same muscles about 48 h apart.",
+      "คุณพลาดภารกิจนี้" + when + " สัปดาห์นี้ไม่เหลือวันที่เว้นกล้ามกลุ่มเดียวกันได้ราว 48 ชม.",
+    ),
+  }[q.status];
+  const p = el("p", card, ask, "missed-q");
+  if (q.status === "later") el("b", p, dayName(q.day));
+  const list = el("ul", card);
+  const line = (text, kind = "") => el("li", list, text, kind);
+  const rest = daysSinceRegion(q.session, date);
+  if (q.status !== "full" && rest !== null)
+    line(
+      rest >= 2
+        ? t(
+            regionName(q.session) + " rested " + rest + " days",
+            regionName(q.session) + "พักมาแล้ว " + rest + " วัน",
+          )
+        : t(
+            regionName(q.session) +
+              " trained yesterday — same muscles need about 48 h",
+            regionName(q.session) +
+              "เพิ่งเล่นเมื่อวาน กล้ามกลุ่มเดียวกันควรห่างกันราว 48 ชม.",
+          ),
+      rest >= 2 ? "" : "no",
+    );
+  if (q.status === "later") {
+    const why = {
+      run: t(
+        "Today would make more training days in a row than your plan has: rest a day first",
+        "ถ้าเล่นวันนี้จะฝึกติดกันยาวกว่าแผนปกติ ควรพักก่อน 1 วัน",
+      ),
+      next: t(
+        "Next Monday trains the same muscles",
+        "วันจันทร์หน้ามีภารกิจที่ใช้กล้ามกลุ่มเดียวกัน",
+      ),
+      blocked: t(
+        "Today's check-in says recover first",
+        "ผลเช็กอินวันนี้แนะนำให้พักฟื้นก่อน",
+      ),
+      fit: isTrainingMode(q.plan.week[today])
+        ? t(
+            "Do " +
+              days[q.plan.week[today]][0] +
+              " today, then this one: both fit this week",
+            "ทำ" +
+              days[q.plan.week[today]][1] +
+              "วันนี้ก่อน แล้วค่อยทำภารกิจนี้ จะได้ครบทั้งสองภารกิจในสัปดาห์นี้",
+          )
+        : t(
+            "Making it up today would push out another session",
+            "ถ้าทำวันนี้ จะทำให้ภารกิจอื่นไม่มีที่ลง",
+          ),
+      recover: "",
+    }[q.why];
+    if (why) line(why, q.why === "fit" ? "info" : "no");
+  }
+  if (q.status !== "full") {
+    const change = planChanges(week, q.plan.week, 0);
+    if (change) line(t("This week: ", "แผนสัปดาห์นี้: ") + change, "info");
+    if (q.plan.dropped.length)
+      line(
+        t("Let go this week: ", "ปล่อยไปสัปดาห์นี้: ") +
+          q.plan.dropped.map((m) => t(...days[m])).join(", ") +
+          t(
+            " (no room that keeps 48 h; one short gap does not cost muscle)",
+            " (ไม่มีวันที่เว้นระยะพอ หยุดสั้น ๆ ไม่ทำให้กล้ามหาย)",
+          ),
+        "info",
+      );
+    line(
+      t(
+        "Weekly sets per muscle drive growth: making it up keeps them",
+        "จำนวนเซตต่อกล้ามต่อสัปดาห์คือตัวหลักที่ทำให้กล้ามโต การชดเชยช่วยเก็บไว้ครบ",
+      ),
+      "info",
+    );
+  } else
+    line(
+      t(
+        "Let it go: one missed session this week does not cost muscle, and next week starts fresh",
+        "ข้ามไปได้เลย ขาด 1 ครั้งในสัปดาห์ไม่ทำให้กล้ามหาย สัปดาห์หน้าเริ่มตารางปกติ",
+      ),
+      "info",
+    );
+  const run = questStreak();
+  const shield = shieldOf(ws);
+  line(
+    t("Streak ", "สตรีค ") +
+      run.current +
+      t(" days · ", " วัน · ") +
+      (shield
+        ? t(
+            "shield used on " +
+              fullDay(dayIdx(shield)) +
+              "; making it up gives it back",
+            "ใช้โล่ไปกับวัน" + fullDay(dayIdx(shield)) + " ชดเชยแล้วได้โล่คืน",
+          )
+        : t("this week's shield is ready", "โล่ของสัปดาห์นี้ยังอยู่")),
+    "shield",
+  );
+  const actions = el("div", card, undefined, "missed-actions");
+  const apply = async (w) => {
+    missPick = false;
+    await saveThisWeek(w);
+    if (w[today] && isTrainingMode(w[today])) go("training");
+  };
+  if (q.status === "ready")
+    btn(
+      actions,
+      t("Take the quest today", "รับภารกิจวันนี้"),
+      () => apply(q.plan.week),
+      true,
+    );
+  if (q.status === "later")
+    btn(
+      actions,
+      t("Move it to ", "เลื่อนไป") +
+        (q.day === today + 1
+          ? t("tomorrow", "พรุ่งนี้")
+          : t("", "วัน") + fullDay(q.day)),
+      () => apply(q.plan.week),
+      true,
+    );
+  if (q.status !== "ready" && !blocked.includes(today))
+    btn(actions, t("Play it today anyway", "เล่นวันนี้อยู่ดี"), async () => {
+      const w = q.warnings;
+      const risky = w.close.length > 0 || w.long;
+      if (
+        !risky ||
+        (await systemConfirm(
+          t(
+            "Play " + days[q.session][0] + " today?",
+            "เล่น" + days[q.session][1] + "วันนี้?",
+          ),
+          (w.close.length
+            ? t(
+                "The same muscles land on consecutive days. Performance may be lower; keep the planned RIR. ",
+                "กล้ามกลุ่มเดียวกันจะติดกันสองวัน แรงอาจตกลง ให้คุม RIR ตามแผน ",
+              )
+            : "") +
+            (w.long
+              ? t(
+                  "This makes more training days in a row than your plan has. ",
+                  "จะฝึกติดกันยาวกว่าแผนปกติ ",
+                )
+              : "") +
+            (q.anyway.dropped.length
+              ? t("Let go this week: ", "ปล่อยไปสัปดาห์นี้: ") +
+                q.anyway.dropped.map((m) => t(...days[m])).join(", ")
+              : ""),
+          t("Play today", "เล่นวันนี้"),
+        ))
+      )
+        await apply(q.anyway.week);
+    });
+  const later = [];
+  for (let j = today + 1; j < 7; j++) later.push(j);
+  if (q.status !== "full" && later.length)
+    btn(
+      actions,
+      missPick ? t("Close", "ปิด") : t("Move to another day", "ย้ายไปวันอื่น"),
+      () => {
+        missPick = !missPick;
+        render();
+      },
+    );
+  if (missPick && q.status !== "full") {
+    const pick = el("div", actions, undefined, "missed-days");
+    for (const j of later) {
+      const option = shiftWeek(week, today, missed, { next, pin: j });
+      const w = weekWarnings(option.week, today, next, week);
+      const b2 = btn(
+        pick,
+        shortDay(j) + (w.close.length || w.long ? " ⚠" : ""),
+        () => apply(option.week),
+      );
+      b2.title = planChanges(week, option.week, 0);
+    }
+    el(
+      "small",
+      actions,
+      t(
+        "⚠ = same muscles on consecutive days, or more training days in a row than your plan has",
+        "⚠ = กล้ามกลุ่มเดียวกันติดกันสองวัน หรือฝึกติดกันยาวกว่าแผนปกติ",
+      ),
+      "muted",
+    );
+  }
+  const skip = btn(actions, t("Let this quest go", "ข้ามภารกิจนี้"), async () => {
+    if (
+      await systemConfirm(
+        t(
+          "Let " + days[q.session][0] + " go?",
+          "ข้าม" + days[q.session][1] + "?",
+        ),
+        t(
+          "It will not be made up this week. One missed session does not cost muscle.",
+          "ภารกิจนี้จะไม่ถูกชดเชยในสัปดาห์นี้ ขาด 1 ครั้งไม่ทำให้กล้ามหาย",
+        ),
+        t("Let it go", "ข้าม"),
+        true,
+        t("Keep it", "เก็บไว้"),
+      )
+    )
+      await save((s) => {
+        s.missSkip = shiftDay(date, -1);
+      });
+  });
+  skip.classList.add(q.status === "full" ? "primary" : "ghost");
+}
+/** Last week ended with sessions never made up: say it is closed, once, until the first
+ * session of the new week. */
+function expiredCard(parent, prev, old) {
+  const card = el("section", parent, undefined, "missed-card closed");
+  card.id = "missed-quest";
+  missedHead(card, t("Quest expired", "ภารกิจหมดอายุ"));
+  const week = weekOfDate(state, prev);
+  el(
+    "h3",
+    card,
+    old.map((i) => t(...days[week[i]]) + " (" + shortDay(i) + ")").join(" · "),
+  );
+  el(
+    "p",
+    card,
+    t(
+      "Last week is over, so these quests are closed. No need to chase them: a short gap does not cost muscle. This week starts from your normal plan.",
+      "สัปดาห์ที่แล้วจบแล้ว ภารกิจเหล่านี้ถูกปิด ไม่ต้องตามชดเชย หยุดสั้น ๆ ไม่ทำให้กล้ามหาย สัปดาห์นี้เริ่มตามตารางปกติ",
+    ),
+    "missed-q",
+  );
+  const run = questStreak();
+  const broke = old.some((i) => {
+    const d = shiftDay(prev, i);
+    return (
+      isTrainingMode(streakMode(d, i)) &&
+      !questOn(d) &&
+      !run.shielded.includes(d)
+    );
+  });
+  const list = el("ul", card);
+  el(
+    "li",
+    list,
+    broke
+      ? t(
+          "Streak restarted (more than one missed day that week). Now " +
+            run.current +
+            " days",
+          "สตรีคเริ่มนับใหม่ (พลาดเกิน 1 วันในสัปดาห์นั้น) ตอนนี้ " + run.current + " วัน",
+        )
+      : t(
+          "The week's shield kept your streak: " + run.current + " days",
+          "ใช้โล่ของสัปดาห์นั้นแล้ว สตรีคยังอยู่: " + run.current + " วัน",
+        ),
+    broke ? "no" : "shield",
+  );
+  const actions = el("div", card, undefined, "missed-actions");
+  btn(
+    actions,
+    t("Start the new week", "เริ่มสัปดาห์ใหม่"),
+    () =>
+      save((s) => {
+        s.missSkip = shiftDay(weekStart(date), -1);
+      }),
+    true,
+  );
+}
+/** Preview of another day this week: do that session today instead (this week only). */
+function swapWithToday(b, week, todayIdx, pick, short, shortMode) {
+  if (pick <= todayIdx || trainedOn(date) || week[pick] === week[todayIdx])
+    return;
+  const { week: next, close } = swapDays(week, todayIdx, pick);
+  btn(
+    b,
+    t("Do this today instead (this week only)", "สลับมาทำวันนี้ (เฉพาะสัปดาห์นี้)"),
+    () => saveThisWeek(next),
+  );
+  msg(
+    b,
+    (close
+      ? "⚠ " +
+        t(
+          "This puts two sessions for the same muscles on consecutive days. Allow about 48 h between them if you can.",
+          "แบบนี้จะมีกล้ามกลุ่มเดียวกันสองวันติดกัน ถ้าทำได้ให้ห่างกันประมาณ 48 ชม.",
+        ) +
+        " "
+      : "") +
+      t("Today becomes ", "วันนี้จะเป็น ") +
+      t(...shortMode[next[todayIdx]]) +
+      ", " +
+      short[pick] +
+      t(" becomes ", " จะเป็น ") +
+      t(...shortMode[next[pick]]) +
+      ".",
+  );
+}
 function weekPreview(parent) {
-  const week = state.profile.week ?? schedule;
+  const week = weekOfDate(state, date);
   const todayIdx = (new Date(date + "T12:00:00").getDay() + 6) % 7;
   const pick = previewDay ?? todayIdx;
   const short =
@@ -3129,6 +4120,7 @@ function weekPreview(parent) {
         ?.scrollIntoView({ block: "nearest" });
     };
   }
+  thisWeekTools(b);
   const d = shiftDay(date, pick - todayIdx);
   const mode = week[pick];
   el(
@@ -3181,7 +4173,7 @@ function weekPreview(parent) {
       li,
       item.count +
         " × " +
-        e.range.join("–") +
+        itemRange(item, e).join("–") +
         t(" reps", " ครั้ง") +
         " · " +
         restText(e.rest) +
@@ -3189,6 +4181,7 @@ function weekPreview(parent) {
         item.rir,
     );
   }
+  swapWithToday(b, week, todayIdx, pick, short, shortMode);
   msg(
     b,
     t(
@@ -3241,6 +4234,8 @@ function weekEditor(parent) {
   const saveWeek = (w) =>
     save((s) => {
       s.profile.week = w;
+      // A new standing schedule replaces any this-week-only change.
+      if (s.weekShifts) delete s.weekShifts[weekStart(date)];
     });
   for (const [i, mode] of week.entries()) {
     const card = el(
@@ -3639,6 +4634,7 @@ async function boot() {
       /* Private defaults are optional on fresh and offline installations. */
     }
     render();
+    if (state.profile) pendingWeekly();
     // Ask the browser not to evict local records under storage pressure (Safari, Chrome).
     navigator.storage?.persist?.().catch(() => {});
     if ("serviceWorker" in navigator) {

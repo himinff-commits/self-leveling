@@ -14,6 +14,7 @@ export function action(p, label, callback, cls = "") {
   return b;
 }
 const paths = {
+  shield: "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6z",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   status: "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 11l3 3 5-6",
   training:

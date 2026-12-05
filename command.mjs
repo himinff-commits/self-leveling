@@ -108,6 +108,7 @@ export function command(c) {
   const level = node(id, "div", "", "status-level");
   node(level, "small", t("Player level", "ระดับผู้เล่น"));
   node(level, "b", String(player.level).padStart(2, "0"));
+  if (p) node(level, "small", c.dedicationText(true), "dedication");
   const ex = node(id, "div", "", "xp-line");
   node(ex, "span", player.xp + " XP");
   node(ex, "small", " / " + player.level * 300 + " XP");
