@@ -4424,7 +4424,7 @@ main > details,
 .project-strip {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr minmax(140px, 58%);
+  grid-template-columns: minmax(0, 1fr) 42%;
   align-items: stretch;
   min-height: 56px;
   padding: 0;
@@ -4443,10 +4443,13 @@ main > details,
   z-index: 1;
 }
 .ps-name b {
-  font: 700 16px / 1.2 var(--display);
-  white-space: nowrap;
+  font: 700 15px / 1.2 var(--display);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .ps-chev {
   width: 16px;
@@ -4582,6 +4585,11 @@ main > details,
 }
 .ov-dial b {
   font: 800 clamp(15px, 4.4vw, 19px) / 1 var(--display);
+}
+.ov-dial b.word {
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
 }
 .ov-label {
   color: var(--dim);

@@ -36,7 +36,9 @@ const EYES = {
   jinwoo: "24% 23%",
   baki: "27% 25%",
   wayne: "27% 20%",
-  female: "40% 22%",
+  // Wide player scenes: the figure stands on the right.
+  player: "71% 16%",
+  female: "96% 22%",
 };
 /** Region names for the "Back · Biceps" line on the Today card. */
 const REGION = {
@@ -181,7 +183,8 @@ function overviewRing(p, label, text, fraction, onClick) {
     '"/>';
   const dial = node(b, "span", "", "ov-dial");
   dial.append(svg);
-  node(dial, "b", text);
+  // A word ("Check in") instead of a figure gets smaller type to fit the ring.
+  node(dial, "b", text, /\d/.test(text) ? "" : "word");
   node(b, "span", label, "ov-label");
   b.setAttribute("aria-label", label + " " + text);
   return b;
@@ -244,18 +247,20 @@ export function command(c) {
   const eyes = node(strip, "span", "", "ps-eyes");
   const female = p?.sex === "female";
   const preset = ["toji", "jinwoo", "baki", "wayne"].includes(project.ref);
+  // Self-defined and custom projects without their own image show the player's
+  // portrait (as the old player card did), not the silhouette placeholder.
   const art = project.image
     ? project.image
     : female
       ? "art/player-female.webp"
       : preset
         ? "art/" + project.ref + "-license.webp"
-        : "art/reference-self.webp";
+        : "art/player.webp";
   if (!state.cardShadow) {
     eyes.style.backgroundImage = 'url("' + art + '")';
     eyes.style.backgroundPosition = project.image
       ? "50% 30%"
-      : (EYES[female ? "female" : project.ref] ?? "50% 30%");
+      : EYES[female ? "female" : preset ? project.ref : "player"];
   } else eyes.classList.add("shadow");
   strip.setAttribute(
     "aria-label",
@@ -284,41 +289,48 @@ export function command(c) {
   } else {
     const { plan, r } = day;
     const training = plan.items.length > 0;
-    node(what, "h2", t(...days[plan.day]));
-    const regions = training ? planRegions(plan, t) : [];
+    // A scheduled training day stays locked until today's check-in (or is
+    // suspended by a stop answer); say so instead of calling it a rest day.
+    const scheduled = !["rest", "recovery"].includes(plan.day);
+    const gated = scheduled && !training && r.mode === "unknown";
+    const stopped = scheduled && !training && r.mode === "stop";
+    const name = t(...days[plan.day]);
+    node(what, "h2", name);
     node(
       what,
       "p",
       training
-        ? regions.join(" · ")
-        : plan.day === "recovery"
-          ? t("Light movement and mobility", "ขยับเบา ๆ และยืดเหยียด")
-          : t("Rest is part of the plan", "การพักคือส่วนหนึ่งของแผน"),
+        ? planRegions(plan, t).join(" · ")
+        : gated
+          ? t("Check in to unlock today’s session", "เช็กอินก่อนเพื่อปลดล็อกการฝึกวันนี้")
+          : stopped
+            ? t("Training is paused today", "งดฝึกวันนี้")
+            : plan.day === "recovery"
+              ? t("Light movement and mobility", "ขยับเบา ๆ และยืดเหยียด")
+              : t("Rest is part of the plan", "การพักคือส่วนหนึ่งของแผน"),
       "today-muscles",
     );
-    const history = training ? sameSession(c, plan) : [];
+    const history = scheduled ? sameSession(c, plan) : [];
     if (history.length) {
       const last = node(top, "div", "", "today-last");
       node(last, "small", t("Last session", "ครั้งก่อน"));
       node(last, "strong", fmt(history.at(-1)[1], th) + t(" kg", " กก."));
     }
-    if (training && history.length >= 2) volumeChart(today, history, t, th);
-    else if (training)
+    if (scheduled && history.length >= 2) volumeChart(today, history, t, th);
+    else if (scheduled)
       node(
         today,
         "p",
         history.length
           ? t(
-              "One " +
-                t(...days[plan.day]) +
-                " logged. The trend appears after the next one.",
-              "บันทึก " + t(...days[plan.day]) + " แล้ว 1 ครั้ง กราฟจะขึ้นหลังครั้งถัดไป",
+              "One " + name + " logged. The trend appears after the next one.",
+              "บันทึก " + name + " แล้ว 1 ครั้ง กราฟจะขึ้นหลังครั้งถัดไป",
             )
           : t(
               "No " +
-                t(...days[plan.day]) +
+                name +
                 " logged yet. Your first session sets the baseline.",
-              "ยังไม่มีบันทึก " + t(...days[plan.day]) + " ครั้งแรกจะเป็นจุดตั้งต้น",
+              "ยังไม่มีบันทึก " + name + " ครั้งแรกจะเป็นจุดตั้งต้น",
             ),
         "today-empty",
       );
@@ -333,17 +345,24 @@ export function command(c) {
             " · " +
             plan.minutes +
             t(" min", " นาที")
-        : t("No sets planned today", "วันนี้ไม่มีเซตฝึก"),
+        : gated
+          ? t(
+              "Sets are planned from your readiness",
+              "จำนวนเซตจัดตามความพร้อมของคุณ",
+            )
+          : t("No sets planned today", "วันนี้ไม่มีเซตฝึก"),
       "today-meta",
     );
     const cta = action(
       today,
       done
         ? t("View today’s result", "ดูผลวันนี้")
-        : training
-          ? t("View workout", "ดูโปรแกรม")
-          : t("View plan", "ดูแผน"),
-      () => go("training"),
+        : gated
+          ? t("Check in", "เช็กอิน")
+          : training
+            ? t("View workout", "ดูโปรแกรม")
+            : t("View plan", "ดูแผน"),
+      () => go(gated && !done ? "recovery" : "training"),
       "primary pill-cta",
     );
     icon(cta, "arrow");
