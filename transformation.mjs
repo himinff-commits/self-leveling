@@ -1,4 +1,6 @@
-import { node, action, metric, records } from "./interface.mjs";
+import { node, action, metric, records, icon } from "./interface.mjs";
+import { projectPrograms } from "./engine.mjs";
+import { exercises, muscleLabel } from "./exercises.mjs";
 export const refs = [
   [
     "toji",
@@ -166,6 +168,115 @@ export function rememberProject(state, next) {
   state.referenceShelf = shelf;
   state.transformation = next;
 }
+/** Gallery and project page details for each reference (art is the grey-scale manga plate). */
+export const physiques = {
+  toji: {
+    series: "Jujutsu Kaisen",
+    kind: "manga",
+    art: "toji-license",
+    build: ["V-taper", "หลังทรง V"],
+    traits: [
+      ["V-taper", "หลังทรง V"],
+      ["Broad shoulders", "ไหล่กว้าง"],
+      ["Strong back", "หลังแน่น"],
+    ],
+  },
+  baki: {
+    series: "Baki",
+    kind: "manga",
+    art: "baki-license",
+    build: ["Compact power", "กะทัดรัด ทรงพลัง"],
+    traits: [
+      ["Compact frame", "โครงกะทัดรัด"],
+      ["Thick arms", "แขนหนา"],
+      ["Strong legs", "ขาแน่น"],
+    ],
+  },
+  jinwoo: {
+    series: "Solo Leveling",
+    kind: "webtoon",
+    art: "jinwoo-license",
+    build: ["Lean athletic", "เพรียวแบบนักกีฬา"],
+    traits: [
+      ["Lean frame", "โครงเพรียว"],
+      ["Long limbs", "แขนขายาว"],
+      ["Strong core", "แกนกลางแน่น"],
+    ],
+  },
+  wayne: {
+    series: "DC Comics",
+    kind: "comics",
+    art: "wayne-license",
+    build: ["Broad build", "โครงใหญ่"],
+    traits: [
+      ["Broad chest", "อกกว้าง"],
+      ["Thick upper back", "หลังบนหนา"],
+      ["Wide shoulders", "ไหล่กว้าง"],
+    ],
+  },
+  self: {
+    series: "",
+    kind: "personal",
+    art: "reference-self",
+    build: ["Your own goals", "เป้าหมายของคุณเอง"],
+    traits: [
+      ["Balanced split", "ตารางสมดุล"],
+      ["Your measurements", "วัดจากตัวคุณ"],
+    ],
+  },
+  custom: {
+    series: "",
+    kind: "personal",
+    art: "reference-custom",
+    build: ["Your reference", "ภาพอ้างอิงของคุณ"],
+    traits: [
+      ["Character or athlete", "ตัวละครหรือนักกีฬา"],
+      ["Balanced split", "ตารางสมดุล"],
+    ],
+  },
+};
+/** Muscles each program focus name covers. */
+const FOCUS_KEYS = {
+  Lats: ["lats"],
+  "Side delts": ["sideDelts"],
+  Back: ["lats", "upperBack", "erectors"],
+  Core: ["abs"],
+  Legs: ["quads", "hamstrings", "glutes", "calves"],
+  Arms: ["biceps", "triceps", "forearms"],
+  Chest: ["chest"],
+  "Upper back": ["upperBack"],
+};
+/** Training focus for a preset, from the program itself: the program's focus muscles are
+ * High; the next most-worked muscle on its focus day is Medium.
+ * @returns {[[string, string], "high" | "medium"][]} [en, th] label and level */
+export function focusBars(ref) {
+  const program = projectPrograms[ref];
+  if (!program?.focus) return [];
+  const [en1, en2, th1, th2] = program.focus;
+  const covered = new Set([
+    ...(FOCUS_KEYS[en1] ?? []),
+    ...(FOCUS_KEYS[en2] ?? []),
+  ]);
+  const score = new Map();
+  for (const id of program.focusDay ?? []) {
+    const e = exercises.find((x) => x.id === id);
+    for (const [m, w] of Object.entries(e?.weights ?? {}))
+      if (!covered.has(m)) score.set(m, (score.get(m) ?? 0) + w);
+  }
+  const next = [...score].sort((a, b) => b[1] - a[1])[0]?.[0];
+  /** @type {[[string, string], "high" | "medium"][]} */
+  const bars = [
+    [[en1, th1], "high"],
+    [[en2, th2], "high"],
+  ];
+  if (next) {
+    const [en, th] = muscleLabel(next);
+    bars.push([[en, th], "medium"]);
+  }
+  return bars;
+}
+// Gallery state lives for the session (back from details keeps the choice and filter).
+const ui = { detail: null, picked: null, kind: "all" };
 export function renderTransformation({
   main,
   state,
@@ -173,114 +284,255 @@ export function renderTransformation({
   t,
   save,
   currentWeight,
+  go,
 }) {
   const project = activeProject(state);
   const savedRef = (id) =>
     id === project.ref ? project : state.referenceShelf?.[id];
-  let chosen = project.ref;
-  const top = node(main, "div", "", "project-intro");
-  node(
-    top,
-    "small",
-    t("Active transformation project", "โปรเจกต์ปัจจุบัน"),
-    "kicker",
-  );
-  node(top, "h2", project.name);
-  node(
-    top,
-    "p",
-    project.goal ||
-      t(
-        "Choose a reference and define your own measurable targets.",
-        "เลือกแรงบันดาลใจและกำหนดเป้าหมายที่วัดได้",
-      ),
-  );
-  const controls = node(main, "div", "", "filter-strip");
-  function field(p, label, type, value = "") {
-    const l = node(p, "label", label),
-      i = node(l, "input");
-    i.type = type;
-    i.value = value;
-    return i;
+  ui.picked ??= project.ref;
+  const nameOf = (r) =>
+    r[0] === "self"
+      ? t("Self-defined", "กำหนดเอง")
+      : r[0] === "custom"
+        ? t("Custom reference", "ภาพส่วนตัว")
+        : r[1];
+  // A personal image saved on any reference replaces the preset art (as before).
+  const artOf = (id) =>
+    savedRef(id)?.image || "./art/" + physiques[id].art + ".webp";
+  const head = main.querySelector(".page-head");
+  if (ui.detail) {
+    if (head) head.hidden = true;
+    detail(ui.detail);
+    return;
   }
-  const search = field(
-      controls,
-      t("Search references", "ค้นหาแรงบันดาลใจ"),
-      "search",
-    ),
-    filter = node(
-      node(controls, "label", t("Reference type", "ประเภท")),
-      "select",
+  if (head)
+    node(
+      head.firstElementChild,
+      "p",
+      t("Choose your inspiration", "เลือกแรงบันดาลใจ"),
+      "page-sub",
     );
-  for (const [k, name] of [
-    ["all", t("All references", "ทั้งหมด")],
-    ["fiction", t("Fictional", "ตัวละคร")],
-    ["personal", t("Personal", "ส่วนตัว")],
-  ])
-    newOption(filter, k, name);
-  node(
-    main,
-    "p",
-    t(
-      "Saving a preset reorders your training days so its focus muscles come first. Self-defined and custom projects keep the balanced split. Pick which weekday runs which session in Settings.",
-      "เมื่อบันทึกโปรเจกต์ ตารางฝึกจะจัดลำดับใหม่ให้กล้ามเนื้อที่เน้นมาก่อน โปรเจกต์กำหนดเองใช้ตารางแบบสมดุล เลือกว่าวันไหนฝึกอะไรได้ที่หน้าตั้งค่า",
-    ),
-    "muted",
-  );
-  const gallery = node(main, "div", "", "ref-gallery"),
-    editor = node(main, "div", "", "project-editor");
-  function newOption(sel, k, name) {
-    const o = node(sel, "option", name);
-    o.value = k;
+  // Filter chips: All / Manga / Webtoon.
+  const chips = node(main, "div", "", "chips");
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", t("Filter", "ตัวกรอง"));
+  for (const [k, en, th] of [
+    ["all", "All", "ทั้งหมด"],
+    ["manga", "Manga", "มังงะ"],
+    ["webtoon", "Webtoon", "เว็บตูน"],
+  ]) {
+    const b = action(
+      chips,
+      t(en, th),
+      () => {
+        ui.kind = k;
+        draw();
+      },
+      "chip",
+    );
+    b.dataset.kind = k;
   }
+  const gallery = node(main, "div", "", "ref-gallery");
+  const view = action(
+    main,
+    "",
+    () => {
+      ui.detail = ui.picked;
+      main.replaceChildren();
+      if (head) {
+        main.append(head);
+        head.hidden = true;
+      }
+      detail(ui.detail);
+      window.scrollTo(0, 0);
+    },
+    "primary pill-cta view-physique",
+  );
+  node(view, "span", t("View physique", "ดูรายละเอียดหุ่น"));
+  icon(view, "arrow");
+  view.append(view.firstElementChild);
   function draw() {
+    for (const b of chips.children)
+      b.setAttribute("aria-pressed", String(b.dataset.kind === ui.kind));
     gallery.replaceChildren();
     for (const r of refs) {
-      const personal = r[0] === "self" || r[0] === "custom";
-      const category = personal ? "personal" : "fiction";
-      if (
-        (filter.value !== "all" && filter.value !== category) ||
-        !(r[1] + " " + t(r[3], r[4]))
-          .toLowerCase()
-          .includes(search.value.toLowerCase())
-      )
-        continue;
+      const info = physiques[r[0]];
+      if (ui.kind !== "all" && info.kind !== ui.kind) continue;
       const b = action(
         gallery,
         "",
         () => {
-          chosen = r[0];
+          ui.picked = r[0];
           draw();
-          edit();
         },
         "ref-tile",
       );
-      const shadowArt = r[0] === "baki" ? "gallery-baki-shadow" : null;
-      const image =
-        (!shadowArt && savedRef(r[0])?.image) ||
-        "./art/" + (shadowArt || r[2]) + ".webp";
-      b.style.backgroundImage =
-        'linear-gradient(0deg,#04101ceb 0%,#07152199 22%,transparent 53%),url("' +
-        image +
-        '")';
-      b.setAttribute("aria-pressed", String(r[0] === chosen));
-      node(b, "small", t(r[3], r[4]));
-      node(
-        b,
-        "strong",
-        personal ? t(r[1], r[0] === "self" ? "กำหนดเอง" : "ภาพส่วนตัว") : r[1],
-      );
+      node(b, "span", "", "tile-art").style.backgroundImage =
+        'url("' + artOf(r[0]) + '")';
+      b.classList.toggle("personal", info.kind === "personal");
+      const on = r[0] === ui.picked;
+      b.setAttribute("aria-pressed", String(on));
+      if (on) icon(b, "check").classList.add("tile-check");
+      if (r[0] === project.ref)
+        node(b, "span", t("Current", "ปัจจุบัน"), "tile-now");
+      node(b, "strong", nameOf(r));
+      node(b, "small", t(...info.build));
     }
-    if (!gallery.children.length)
-      node(gallery, "p", t("No matching references.", "ไม่พบผลการค้นหา"));
   }
-  function edit() {
-    editor.replaceChildren();
-    const r = refs.find((x) => x[0] === chosen),
-      saved = savedRef(chosen);
-    const f = node(editor, "form", "", "panel");
-    node(f, "h2", t("Target reference", "แรงบันดาลใจเป้าหมาย") + " · " + r[1]);
-    const fields = node(f, "div", "", "fields");
+  draw();
+  // Active targets and project history stay with the gallery.
+  const compare = node(main, "section", "", "panel");
+  node(
+    compare,
+    "h2",
+    t("Current player / active targets", "ผู้เล่นปัจจุบัน / เป้าหมายที่บันทึก"),
+  );
+  const g = node(compare, "div", "", "metric-strip");
+  for (const [k, label] of [
+    ["shoulder", t("Shoulder / waist", "ไหล่ / เอว")],
+    ["chest", t("Chest / waist", "อก / เอว")],
+  ]) {
+    const m = state.measures
+      .filter((m) => m.date <= date && m.waist && m[k])
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    metric(
+      g,
+      label,
+      (m ? (m[k] / m.waist).toFixed(2) : "—") + " / " + (project[k] ?? "—"),
+    );
+  }
+  metric(
+    g,
+    t("Body weight", "น้ำหนักตัว"),
+    currentWeight() + " / " + state.profile.target + t(" kg", " กก."),
+  );
+  const best = records(state, date)
+    .filter((x) => x.exercise === "bench-press" && x.load > 0)
+    .at(0);
+  metric(
+    g,
+    t("Bench e1RM", "เบนช์ 1RM โดยประมาณ"),
+    (best ? best.value.toFixed(1) : "—") +
+      " / " +
+      (project.strength ?? "—") +
+      t(" kg", " กก."),
+  );
+  node(
+    compare,
+    "p",
+    t(
+      "Dashes mean a measurement or personal target is missing. Circumference is a proxy for size; muscle mass is unmeasured.",
+      "ขีดหมายถึงยังไม่มีข้อมูลหรือเป้าหมาย เส้นรอบวงใช้ติดตามขนาด ยังไม่มีการวัดมวลกล้ามเนื้อ",
+    ),
+    "muted",
+  );
+  const h = node(main, "details");
+  node(h, "summary", t("Project history", "ประวัติโปรเจกต์"));
+  for (const x of [...project.history].reverse())
+    node(
+      h,
+      "p",
+      x.date +
+        " · " +
+        (x.ref === retiredRef && x.name === "Project David Laid"
+          ? t("Self-defined", "กำหนดเอง")
+          : x.name) +
+        " · " +
+        (refs.find((r) => r[0] === x.ref)?.[1] ??
+          t("Archived reference", "เรฟเก่า")),
+    );
+  if (!project.history.length)
+    node(h, "p", t("No project changes yet.", "ยังไม่มีการเปลี่ยนโปรเจกต์"));
+
+  function detail(id) {
+    const r = refs.find((x) => x[0] === id),
+      info = physiques[id],
+      saved = savedRef(id),
+      active = id === project.ref;
+    const page = node(main, "section", "", "physique-detail");
+    const bar = node(page, "div", "", "pd-bar");
+    const back = action(
+      bar,
+      t("Gallery", "แกลเลอรี"),
+      () => {
+        ui.detail = null;
+        go("transformation");
+      },
+      "pd-back",
+    );
+    icon(back, "back");
+    const mark = node(bar, "span", "", "pd-mark");
+    icon(mark, "bookmark");
+    mark.classList.toggle("on", active);
+    mark.setAttribute("role", "img");
+    mark.setAttribute(
+      "aria-label",
+      active
+        ? t("Current project", "โปรเจกต์ปัจจุบัน")
+        : t("Not your current project", "ยังไม่ใช่โปรเจกต์ปัจจุบัน"),
+    );
+    const hero = node(page, "div", "", "pd-hero");
+    node(hero, "span", "", "tile-art").style.backgroundImage =
+      'url("' + artOf(id) + '")';
+    hero.classList.toggle("personal", info.kind === "personal");
+    const cap = node(hero, "div", "", "pd-caption");
+    if (info.series) node(cap, "small", info.series, "kicker");
+    node(cap, "h2", nameOf(r));
+    node(cap, "p", info.traits.map((x) => t(...x)).join(" · "), "pd-traits");
+    if (active)
+      node(
+        page,
+        "p",
+        t("Your project · ", "โปรเจกต์ของคุณ · ") + project.name,
+        "pd-project",
+      );
+    const focus = node(page, "section", "", "pd-focus");
+    node(focus, "h3", t("Training focus", "จุดเน้นการฝึก"));
+    const bars = focusBars(id);
+    if (bars.length)
+      for (const [name, level] of bars) {
+        const row = node(focus, "div", "", "pd-row");
+        node(row, "span", t(...name));
+        const track = node(row, "span", "", "pd-track");
+        node(track, "i").style.width = level === "high" ? "86%" : "58%";
+        node(
+          row,
+          "small",
+          level === "high" ? t("High", "สูง") : t("Medium", "กลาง"),
+        );
+        row.dataset.level = level;
+      }
+    else
+      node(
+        focus,
+        "p",
+        t(
+          "Balanced split: every muscle group gets equal work. Set your own priorities below.",
+          "ตารางสมดุล ทุกกลุ่มกล้ามได้งานเท่ากัน ตั้งลำดับความสำคัญเองได้ด้านล่าง",
+        ),
+        "muted",
+      );
+    node(
+      focus,
+      "p",
+      t(
+        "Bars show training emphasis in the program, not progress. Your own measurements and targets measure progress.",
+        "แถบบอกจุดเน้นในโปรแกรม ไม่ใช่ความก้าวหน้า ความก้าวหน้าวัดจากสัดส่วนและเป้าหมายของคุณเอง",
+      ),
+      "pd-note",
+    );
+    // Project details form (name, goal, priorities, targets, personal image).
+    const f = node(page, "form", "", "panel pd-form");
+    const more = node(f, "details");
+    node(more, "summary", t("Edit project details", "แก้รายละเอียดโปรเจกต์"));
+    const fields = node(more, "div", "", "fields");
+    function field(p, label, type, value = "") {
+      const l = node(p, "label", label),
+        i = node(l, "input");
+      i.type = type;
+      i.value = value;
+      return i;
+    }
     const name = field(
       fields,
       t("Project name", "ชื่อโปรเจกต์"),
@@ -321,29 +573,31 @@ export function renderTransformation({
     );
     file.accept = "image/jpeg,image/png,image/webp";
     if (saved?.image) {
-      const img = node(f, "img", "", "custom-image");
+      const img = node(more, "img", "", "custom-image");
       img.src = saved.image;
       img.alt = t("Saved personal reference", "ภาพอ้างอิงส่วนตัวที่บันทึกไว้");
     }
     node(
-      f,
+      more,
       "p",
       t(
-        "Priorities guide your personal goals. The Evolution Engine continues to use logged performance and recovery for training. Set targets from your own measurements.",
-        "ใช้ลำดับกล้ามเนื้อกำหนดเป้าหมายส่วนตัว ระบบฝึกใช้ผลการฝึกและการฟื้นตัว ตั้งเป้าหมายจากการวัดของคุณเอง",
+        "Saving a preset reorders your training days so its focus muscles come first. Self-defined and custom projects keep the balanced split. Pick which weekday runs which session in Settings.",
+        "เมื่อบันทึกโปรเจกต์ ตารางฝึกจะจัดลำดับใหม่ให้กล้ามเนื้อที่เน้นมาก่อน โปรเจกต์กำหนดเองใช้ตารางแบบสมดุล เลือกว่าวันไหนฝึกอะไรได้ที่หน้าตั้งค่า",
       ),
       "muted",
     );
     const submit = node(
-        f,
-        "button",
-        t("Save transformation project", "บันทึกโปรเจกต์"),
-        "primary",
-      ),
-      note = node(f, "output");
-    f.onsubmit = async (event) => {
-      event.preventDefault();
-      submit.disabled = true;
+      more,
+      "button",
+      t("Save transformation project", "บันทึกโปรเจกต์"),
+    );
+    const note = node(f, "output");
+    async function commit(home) {
+      if (!f.reportValidity()) {
+        more.open = true;
+        return;
+      }
+      submit.disabled = start.disabled = true;
       try {
         const image = file.files[0]
           ? await localImage(file.files[0])
@@ -352,7 +606,7 @@ export function renderTransformation({
             : "";
         await save((s) => {
           rememberProject(s, {
-            ref: chosen,
+            ref: id,
             name: name.value.trim(),
             priority: priority.value.trim(),
             goal: goal.value.trim(),
@@ -362,81 +616,50 @@ export function renderTransformation({
             ),
             history: [
               ...activeProject(s).history,
-              { date, ref: chosen, name: name.value.trim() },
+              { date, ref: id, name: name.value.trim() },
             ].slice(-300),
           });
         });
+        if (home) {
+          ui.detail = null;
+          ui.picked = id;
+          go("home");
+        }
       } catch (e) {
         note.textContent = e.message;
       } finally {
-        submit.disabled = false;
+        submit.disabled = start.disabled = false;
       }
+    }
+    f.onsubmit = (event) => {
+      event.preventDefault();
+      commit(false);
     };
-  }
-  draw();
-  edit();
-  search.oninput = draw;
-  filter.onchange = draw;
-  const compare = node(main, "section", "", "panel");
-  node(
-    compare,
-    "h2",
-    t("Current player / active targets", "ผู้เล่นปัจจุบัน / เป้าหมายที่บันทึก"),
-  );
-  const g = node(compare, "div", "", "metric-strip");
-  for (const [k, label] of [
-    ["shoulder", t("Shoulder / waist", "ไหล่ / เอว")],
-    ["chest", t("Chest / waist", "อก / เอว")],
-  ]) {
-    const m = state.measures
-      .filter((m) => m.date <= date && m.waist && m[k])
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-    metric(
-      g,
-      label,
-      (m ? (m[k] / m.waist).toFixed(2) : "—") + " / " + (project[k] ?? "—"),
+    const short =
+      id === "self" || id === "custom"
+        ? t("Project", "โปรเจกต์")
+        : r[1].split(" ")[0];
+    const start = action(
+      page,
+      "",
+      () =>
+        active
+          ? (() => {
+              ui.detail = null;
+              go("home");
+            })()
+          : commit(true),
+      "primary pill-cta pd-start",
     );
-  }
-  metric(
-    g,
-    t("Body weight", "น้ำหนักตัว"),
-    currentWeight() + " / " + state.profile.target + " kg",
-  );
-  const best = records(state, date)
-    .filter((x) => x.exercise === "bench-press" && x.load > 0)
-    .at(0);
-  metric(
-    g,
-    t("Bench e1RM", "เบนช์ 1RM โดยประมาณ"),
-    (best ? best.value.toFixed(1) : "—") +
-      " / " +
-      (project.strength ?? "—") +
-      " kg",
-  );
-  node(
-    compare,
-    "p",
-    t(
-      "Dashes mean a measurement or personal target is missing. Circumference is a proxy for size; muscle mass is unmeasured.",
-      "ขีดหมายถึงยังไม่มีข้อมูลหรือเป้าหมาย เส้นรอบวงใช้ติดตามขนาด ยังไม่มีการวัดมวลกล้ามเนื้อ",
-    ),
-    "muted",
-  );
-  const h = node(main, "details");
-  node(h, "summary", t("Project history", "ประวัติโปรเจกต์"));
-  for (const x of [...project.history].reverse())
     node(
-      h,
-      "p",
-      x.date +
-        " · " +
-        (x.ref === retiredRef && x.name === "Project David Laid"
-          ? t("Self-defined", "กำหนดเอง")
-          : x.name) +
-        " · " +
-        (refs.find((r) => r[0] === x.ref)?.[1] ??
-          t("Archived reference", "เรฟเก่า")),
+      start,
+      "span",
+      active
+        ? t("Continue Project ", "ทำโปรเจกต์ ") + short + t("", " ต่อ")
+        : t("Start Project ", "เริ่มโปรเจกต์ ") + short,
     );
-  if (!project.history.length)
-    node(h, "p", t("No project changes yet.", "ยังไม่มีการเปลี่ยนโปรเจกต์"));
+    icon(start, "arrow");
+    start.append(start.firstElementChild);
+    page.insertBefore(start, f);
+  }
 }

@@ -1,4 +1,4 @@
-import { command, progressView, trend } from "./command.mjs";
+import { command, progressView, trend, statusHero } from "./command.mjs";
 import {
   node,
   action,
@@ -69,6 +69,7 @@ import {
   bodyweightIds,
 } from "./exercises.mjs";
 import { exerciseArt } from "./art.mjs";
+import { anatomyFigure } from "./anatomy.mjs";
 import {
   hunterProfile,
   BUILDS,
@@ -96,7 +97,7 @@ const titles = {
   library: ["Exercise library", "คลังท่าฝึก"],
   food: ["Nutrition", "โภชนาการ"],
   recovery: ["Recovery", "การฟื้นตัว"],
-  transformation: ["Transformation", "โปรเจกต์เปลี่ยนแปลง"],
+  transformation: ["Physique gallery", "แกลเลอรีหุ่น"],
   progress: ["Progress", "พัฒนาการ"],
   science: ["Science library", "งานวิจัย"],
   settings: ["Settings", "ตั้งค่า"],
@@ -743,6 +744,8 @@ function uiContext() {
     phaseNames,
     reasons,
     save,
+    reportFor,
+    planFor,
   };
 }
 const BACKUP_KEY = "self-leveling-backup";
@@ -971,12 +974,23 @@ function render() {
   for (const [k, pair] of Object.entries(titles)) links(nav, k, t(...pair));
   for (const [k, en, th] of [
     ["home", "Home", "หน้าหลัก"],
-    ["training", "Training", "ฝึก"],
-    ["food", "Nutrition", "อาหาร"],
-    ["status", "Status", "สถานะ"],
-    ["recovery", "Recovery", "ฟื้นตัว"],
+    ["training", "Train", "ฝึก"],
+    ["food", "Food", "อาหาร"],
+    ["status", "Stats", "สถิติ"],
   ])
     links(by("dock"), k, t(en, th));
+  // More: every other module, in the menu sheet.
+  const more = btn(by("dock"), "", () => {
+    drawerOpen = !drawerOpen;
+    render();
+  });
+  more.id = "dock-more";
+  icon(more, "more");
+  el("span", more, t("More", "เพิ่มเติม"));
+  more.setAttribute("aria-expanded", String(drawerOpen));
+  more.setAttribute("aria-label", t("More modules", "โมดูลอื่น"));
+  if (!["home", "training", "food", "status"].includes(page))
+    more.setAttribute("aria-current", "page");
   const foot = by("sidebar-foot");
   foot.replaceChildren();
   const fold = btn(
@@ -993,7 +1007,6 @@ function render() {
   const head = el("div", main, undefined, "page-head");
   const group = el("div", head);
   el("h1", group, t(...titles[page]));
-  if (page === "home") el("small", head, "BECOME YOUR STRONGEST SELF", "motto");
   if (["home", "training"].includes(page) && !focusMission) {
     backupReminder();
     missedQuestCard(main);
@@ -2326,6 +2339,12 @@ function swapPicker(plan, item, options) {
 }
 function training() {
   const { r, plan } = context();
+  // Pre-workout screen (design: "Pull Day"): figure, muscles, exercise list, start.
+  const dayView =
+    !focusMission && plan.items.length
+      ? el("section", main, undefined, "day-view")
+      : null;
+  if (dayView) main.querySelector(".page-head")?.classList.add("quiet");
   const b = box(
     main,
     t("Main quest", "เควสหลัก") + " · " + t(...days[plan.day]),
@@ -2336,6 +2355,8 @@ function training() {
     document.body.classList.remove("focused");
   }
   b.classList.add("mission-banner");
+  /** @type {[string, () => void] | null} */
+  let dayStart = null;
   lightWeek(b);
   el("small", b, t(...phaseNames[state.phase?.level ?? 0]), "kicker");
   el("p", b, t(...reasons[r.mode]), r.mode === "stop" ? "danger" : "");
@@ -2507,48 +2528,57 @@ function training() {
     );
   } else if (active) {
     const worked = onDate("sets").some((x) => !x.warmup);
-    btn(
-      b,
-      focusMission
-        ? t("Exit focus mode", "ออกจากโหมดฝึก")
-        : workoutStart()
-          ? t("Resume mission", "เล่นภารกิจต่อ")
-          : t("Start mission", "เริ่มภารกิจ"),
-      async () => {
-        if (
-          focusMission &&
-          !(await systemConfirm(
-            t("Leave focus mode?", "ออกจากโหมดฝึก?"),
-            worked
-              ? t(
-                  "Logged sets are kept and the workout clock pauses. Come back with Resume mission.",
-                  "เซตที่บันทึกแล้วยังอยู่ และเวลาฝึกจะหยุดไว้ กลับมากด เล่นภารกิจต่อ ได้",
-                )
-              : t(
-                  "No sets logged yet, so the workout clock resets.",
-                  "ยังไม่ได้บันทึกเซต นาฬิกาจะรีเซ็ต",
-                ),
-            t("Leave", "ออก"),
-            true,
-            t("Keep training", "เล่นต่อ"),
-          ))
-        )
-          return;
-        if (focusMission) {
-          if (worked) pauseWorkout();
-          else setWorkoutStart(null);
-        } else if (workoutStart()) resumeWorkout();
-        else setWorkoutStart(Date.now());
-        focusMission = !focusMission;
-        focusView = null;
-        render();
-        if (focusMission)
-          document
-            .getElementById("workout-card")
-            ?.scrollIntoView({ behavior: "smooth", block: "start" });
-      },
-      true,
-    );
+    const toggleFocus = async () => {
+      if (
+        focusMission &&
+        !(await systemConfirm(
+          t("Leave focus mode?", "ออกจากโหมดฝึก?"),
+          worked
+            ? t(
+                "Logged sets are kept and the workout clock pauses. Come back with Resume mission.",
+                "เซตที่บันทึกแล้วยังอยู่ และเวลาฝึกจะหยุดไว้ กลับมากด เล่นภารกิจต่อ ได้",
+              )
+            : t(
+                "No sets logged yet, so the workout clock resets.",
+                "ยังไม่ได้บันทึกเซต นาฬิกาจะรีเซ็ต",
+              ),
+          t("Leave", "ออก"),
+          true,
+          t("Keep training", "เล่นต่อ"),
+        ))
+      )
+        return;
+      if (focusMission) {
+        if (worked) pauseWorkout();
+        else setWorkoutStart(null);
+      } else if (workoutStart()) resumeWorkout();
+      else setWorkoutStart(Date.now());
+      focusMission = !focusMission;
+      focusView = null;
+      render();
+      if (focusMission)
+        document
+          .getElementById("workout-card")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    if (dayView && !focusMission)
+      dayStart = [
+        workoutStart()
+          ? t("Resume workout", "ฝึกต่อ")
+          : t("Start workout", "เริ่มฝึก"),
+        toggleFocus,
+      ];
+    else
+      btn(
+        b,
+        focusMission
+          ? t("Exit focus mode", "ออกจากโหมดฝึก")
+          : workoutStart()
+            ? t("Resume workout", "ฝึกต่อ")
+            : t("Start workout", "เริ่มฝึก"),
+        toggleFocus,
+        true,
+      );
     if (focusMission) {
       const next = plan.items[plan.items.indexOf(active) + 1];
       if (next)
@@ -2561,6 +2591,7 @@ function training() {
     }
   }
 
+  if (dayView) dayScreen(dayView, plan, dayStart);
   notTodayTools(b, doneToday);
   if (focusMission && active && !onDate("quests").length) {
     focusWorkout(plan, active, finished);
@@ -2828,6 +2859,145 @@ function training() {
   }
   sideQuests(r, plan);
 }
+/** Muscles a plan trains: primary (top by sets) and secondary roles. */
+function planMuscles(items) {
+  const lead = new Map(),
+    help = new Map();
+  for (const item of items) {
+    const e = exercises.find((x) => x.id === item.id);
+    if (!e) continue;
+    lead.set(e.primary, (lead.get(e.primary) ?? 0) + item.count);
+    for (const m of e.secondary) help.set(m, (help.get(m) ?? 0) + item.count);
+  }
+  const primary = [...lead]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([m]) => m);
+  const secondary = [...new Map([...lead, ...help])]
+    .filter(([m]) => !primary.includes(m))
+    .sort(
+      (a, b) => (help.get(b[0]) ?? 0) - (help.get(a[0]) ?? 0) || b[1] - a[1],
+    )
+    .slice(0, 3)
+    .map(([m]) => m);
+  return { primary, secondary };
+}
+/** Expanded exercise list on the day screen survives re-renders for the day. */
+let dayListOpen = "";
+function dayScreen(view, plan, start) {
+  const project = activeProject(state);
+  const head = el("div", view, undefined, "dv-head");
+  const back = btn(head, "", () => go("home"));
+  back.className = "dv-back";
+  icon(back, "back");
+  back.setAttribute("aria-label", t("Back to Home", "กลับหน้าหลัก"));
+  el("small", head, project.name, "dv-project");
+  el("h2", view, t(...days[plan.day]), "dv-title");
+  el(
+    "p",
+    view,
+    plan.items.length +
+      t(" exercises", " ท่า") +
+      " · " +
+      plan.minutes +
+      t(" min", " นาที"),
+    "dv-meta",
+  );
+  const panel = el("div", view, undefined, "dv-anatomy");
+  const fig = el("div", panel, undefined, "dv-figure");
+  const labels = el("div", panel, undefined, "dv-labels");
+  labels.setAttribute("aria-live", "polite");
+  /** @type {string | null} */
+  let picked = null;
+  const names = (keys) => keys.map((k) => t(...muscleLabel(k)));
+  function show() {
+    fig.replaceChildren();
+    labels.replaceChildren();
+    const e = picked ? exercises.find((x) => x.id === picked) : null;
+    const { primary, secondary } = e
+      ? { primary: [e.primary], secondary: e.secondary }
+      : planMuscles(plan.items);
+    const { view: side } = anatomyFigure(fig, {
+      primary,
+      secondary,
+      sex: state.profile.sex,
+      label:
+        t("Primary: ", "กล้ามเนื้อหลัก: ") +
+        names(primary).join(", ") +
+        (secondary.length
+          ? t(". Secondary: ", " กล้ามเนื้อรอง: ") + names(secondary).join(", ")
+          : ""),
+    });
+    if (e) el("small", labels, langName(e), "dv-for");
+    el("small", labels, t("Primary", "หลัก"), "dv-role");
+    for (const n of names(primary)) el("strong", labels, n, "dv-primary");
+    if (secondary.length) {
+      el("small", labels, t("Secondary", "รอง"), "dv-role");
+      for (const n of names(secondary)) el("b", labels, n, "dv-secondary");
+    }
+    el(
+      "small",
+      labels,
+      side === "back"
+        ? t("Back view", "มุมด้านหลัง")
+        : t("Front view", "มุมด้านหน้า"),
+      "dv-side",
+    );
+  }
+  show();
+  el("h3", view, t("Exercises", "ท่าฝึก"), "dv-list-title");
+  const list = el("ol", view, undefined, "dv-list");
+  const limit = 4,
+    open = dayListOpen === date + plan.day;
+  const rows = plan.items.map((item, i) => {
+    const e = exercises.find((x) => x.id === item.id);
+    const li = el("li", list);
+    const b = btn(li, "", () => {
+      picked = picked === e.id ? null : e.id;
+      for (const x of rows)
+        x.setAttribute("aria-pressed", String(x === b && picked !== null));
+      show();
+    });
+    b.className = "dv-item";
+    b.setAttribute("aria-pressed", "false");
+    el("span", b, String(i + 1).padStart(2, "0"), "dv-no");
+    el("span", b, langName(e), "dv-name");
+    el(
+      "span",
+      b,
+      item.count +
+        " × " +
+        itemRange(item, e).join("–") +
+        (e.unit === "seconds" ? t(" s", " วิ") : ""),
+      "dv-dose",
+    );
+    if (i >= limit && !open) li.hidden = true;
+    return b;
+  });
+  if (plan.items.length > limit) {
+    const more = btn(
+      view,
+      open
+        ? t("Show less", "ย่อรายการ")
+        : t(
+            "Show " + (plan.items.length - limit) + " more",
+            "ดูอีก " + (plan.items.length - limit) + " ท่า",
+          ),
+      () => {
+        dayListOpen = open ? "" : date + plan.day;
+        render();
+      },
+    );
+    more.className = "dv-more";
+    more.setAttribute("aria-expanded", String(open));
+  }
+  if (start) {
+    const go2 = btn(view, start[0], start[1], true);
+    go2.classList.add("pill-cta", "dv-start");
+    icon(go2, "arrow");
+    go2.append(go2.firstElementChild);
+  }
+}
 /** Optional extra XP; hidden when today's check-in says stop. */
 function sideQuests(r, plan) {
   if (r.mode === "stop") return;
@@ -3056,22 +3226,22 @@ function radar(p, axes) {
     shape("polygon", {
       points: axes.map((_, i) => point(i, r).join(",")).join(" "),
       fill: "none",
-      stroke: "#354965",
+      stroke: "#35383d",
     });
   if (axes.every((x) => x[1] !== null))
     shape("polygon", {
       points: axes
         .map((a, i) => point(i, 98 * Math.min(1, a[1] / a[2])).join(","))
         .join(" "),
-      fill: "#648ce844",
-      stroke: "#95baff",
+      fill: "#c9ccd133",
+      stroke: "#e3e5e8",
     });
   axes.forEach((a, i) => {
     const [x, y] = point(i, 98);
-    shape("line", { x1: 120, y1: 120, x2: x, y2: y, stroke: "#304159" });
+    shape("line", { x1: 120, y1: 120, x2: x, y2: y, stroke: "#2f3237" });
     if (a[1] !== null) {
       const [cx, cy] = point(i, 98 * Math.min(1, a[1] / a[2]));
-      shape("circle", { cx, cy, r: 4, fill: "#a5c8ff" });
+      shape("circle", { cx, cy, r: 4, fill: "#f2f3f5" });
     }
     row(
       p,
@@ -3156,6 +3326,7 @@ function baselineForm() {
   );
 }
 function status() {
+  statusHero(uiContext(), main);
   const mass = currentWeight(),
     player = xp(),
     hunter = hunterProfile(withBaseline(state, date), date, mass);

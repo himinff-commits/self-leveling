@@ -17,12 +17,16 @@ const paths = {
   shield: "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6z",
   pause: "M8 5v14 M16 5v14",
   play: "M7 4l13 8-13 8z",
-  home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-  status: "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 11l3 3 5-6",
-  training:
-    "M4 7l3-3 3 3-3 3z M14 17l3-3 3 3-3 3z M8 8l8 8 M2 9l3 3 M12 5l3 3 M9 17l3 3 M19 12l3 3",
+  home: "M4 10.5L12 4l8 6.5V20h-5.5v-6h-5v6H4z",
+  status: "M5 20V12 M10 20V6 M15 20v-9 M20 20V4",
+  training: "M3 9v6 M6 7v10 M18 7v10 M21 9v6 M6 12h12",
+  more: "M5 12h.01 M12 12h.01 M19 12h.01",
+  chevron: "M9 5l7 7-7 7",
+  back: "M15 5l-7 7 7 7",
+  bookmark: "M6 3h12v18l-6-4-6 4z",
+  dots: "M5 12h.01 M12 12h.01 M19 12h.01",
   library: "M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3z M12 7v14",
-  food: "M4 11h16c0 5-3 8-8 8s-8-3-8-8z M7 21h10 M8 7l2-4 M13 8l4-5",
+  food: "M7 3v8 M4.5 3v5a2.5 2.5 0 0 0 5 0V3 M7 11v10 M17 21V3c-2.2 1.2-3.5 3.6-3.5 7v3H17",
   recovery: "M2 12h5l3-8 4 16 3-8h5",
   transformation: "M12 2l9 10-9 10-9-10z M8 13l4-6 4 6 M12 7v11",
   progress: "M3 4v16h18 M6 15l4-4 3 2 6-8",
@@ -64,14 +68,15 @@ export function crest(p, rank) {
   return badge;
 }
 const CRYSTAL = {
-  E: ["#eaf8ff", "#7fd0ff", "#1d6fd6"],
-  D: ["#e6fff6", "#62e2b5", "#0f7e66"],
-  C: ["#eef4ff", "#82a8ff", "#2a4fd6"],
-  B: ["#f4ecff", "#b78cff", "#5b2fc9"],
-  A: ["#fff7df", "#ffcf5a", "#b86e0a"],
-  S: ["#ffe9ec", "#ff6b7d", "#a3122b"],
-  SS: ["#ffe9ec", "#ff4d64", "#7d0a1e"],
-  SSS: ["#fff4d6", "#ffd56a", "#3a1f00"],
+  // Obsidian: ranks are told apart by tone and letter, not hue.
+  E: ["#f1f2f3", "#9da1a7", "#3b3e43"],
+  D: ["#f1f2f3", "#a9adb3", "#44474c"],
+  C: ["#f4f5f6", "#b6bac0", "#4c5056"],
+  B: ["#f6f7f8", "#c3c7cc", "#55595f"],
+  A: ["#f8f8f9", "#cfd2d6", "#5e6268"],
+  S: ["#fafafa", "#dcdee1", "#686c72"],
+  SS: ["#fcfcfc", "#e7e9eb", "#72767c"],
+  SSS: ["#ffffff", "#f1f2f3", "#7d8187"],
 };
 let crystalId = 0;
 /** Crystal rank letter for the player license (the sidebar keeps the system-window badge). */
@@ -95,7 +100,7 @@ export function crystalCrest(p, rank) {
 <polygon points="58,30 92,4 70,40" fill="url(#${id}g)" opacity=".85"/><polygon points="36,64 6,90 30,58" fill="url(#${id}g)" opacity=".85"/><polygon points="66,52 88,40 72,60" fill="url(#${id}g)" opacity=".7"/>
 <g filter="url(#${id}f)">${text(`fill="url(#${id}g)" stroke="${a}" stroke-width="1.2"`)}
 <g clip-path="url(#${id}t)" opacity=".45"><polygon points="0,0 60,0 20,50" fill="#fff"/><polygon points="96,20 96,96 50,60" fill="${c}"/><polygon points="20,96 48,40 70,96" fill="${a}"/><line x1="0" y1="70" x2="96" y2="20" stroke="#fff"/><line x1="10" y1="10" x2="80" y2="90" stroke="${c}"/></g></g>
-<rect x="24" y="86" width="48" height="5" fill="#9fb3c8"/><rect x="18" y="90" width="60" height="4" fill="#5a6f86"/></svg>`;
+<rect x="24" y="86" width="48" height="5" fill="#b4b7bc"/><rect x="18" y="90" width="60" height="4" fill="#5f6268"/></svg>`;
   return badge;
 }
 export function metric(p, label, value) {
@@ -182,18 +187,18 @@ export function strengthRadar(p, { state, date, weight, t }) {
     shape("polygon", {
       points: axes.map((_, i) => pt(i, r).join(",")).join(" "),
       fill: r === 75 ? "#2773a510" : "none",
-      stroke: "#31526c",
+      stroke: "#33363b",
       "stroke-width": 0.7,
     });
   axes.forEach((a, i) => {
     const [x, y] = pt(i, 75);
-    shape("line", { x1: 146, y1: 96, x2: x, y2: y, stroke: "#31526c" });
+    shape("line", { x1: 146, y1: 96, x2: x, y2: y, stroke: "#33363b" });
     const [tx, ty] = pt(i, 89);
     const label = shape("text", {
       x: tx,
       y: ty + 3,
       "text-anchor": i === 0 ? "middle" : tx > 146 ? "start" : "end",
-      fill: "#aec2db",
+      fill: "#b9bcc1",
       "font-size": 10.5,
       "font-family": "sans-serif",
     });
@@ -206,7 +211,7 @@ export function strengthRadar(p, { state, date, weight, t }) {
     shape("polygon", {
       points: points.map((p) => p.join(",")).join(" "),
       fill: "#438cff55",
-      stroke: "#80dfff",
+      stroke: "#e3e5e8",
       "stroke-width": 2,
     });
   values.forEach((v, i) => {
@@ -215,7 +220,7 @@ export function strengthRadar(p, { state, date, weight, t }) {
         cx: points[i][0],
         cy: points[i][1],
         r: 3.5,
-        fill: "#98e6ff",
+        fill: "#f2f3f5",
       });
   });
   const chooser = node(p, "div", "", "axis-choices"),
@@ -268,9 +273,9 @@ export function strengthPanel(parent, context) {
   );
   function show(name) {
     sessionStorage.setItem("strength-view", name);
-    views.forEach(([key], i) =>
-      buttons[i].setAttribute("aria-pressed", String(key === name)),
-    );
+    views.forEach(([key], i) => {
+      buttons[i].setAttribute("aria-pressed", String(key === name));
+    });
     content.replaceChildren();
     if (name === "Radar") return strengthRadar(content, context);
     const card = node(content, "div", "", "lift-window");

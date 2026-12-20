@@ -30,7 +30,428 @@ const SHADOW_ART = [
   "player-female",
   "player",
 ];
+/** Where each portrait's eyes sit (background-position), for the Home project strip. */
+const EYES = {
+  toji: "21% 23%",
+  jinwoo: "24% 23%",
+  baki: "27% 25%",
+  wayne: "27% 20%",
+  female: "40% 22%",
+};
+/** Region names for the "Back · Biceps" line on the Today card. */
+const REGION = {
+  lats: ["Back", "หลัง"],
+  upperBack: ["Back", "หลัง"],
+  erectors: ["Back", "หลัง"],
+  chest: ["Chest", "อก"],
+  frontDelts: ["Shoulders", "ไหล่"],
+  sideDelts: ["Shoulders", "ไหล่"],
+  rearDelts: ["Shoulders", "ไหล่"],
+  biceps: ["Biceps", "หน้าแขน"],
+  triceps: ["Triceps", "หลังแขน"],
+  forearms: ["Forearms", "ท่อนแขน"],
+  quads: ["Legs", "ขา"],
+  hamstrings: ["Legs", "ขา"],
+  glutes: ["Glutes", "ก้น"],
+  calves: ["Calves", "น่อง"],
+  abs: ["Core", "แกนกลาง"],
+};
+/** Top body regions trained by a plan, weighted by working sets. */
+export function planRegions(plan, t) {
+  // Keyed by the English name so lats and upper back add up as one "Back".
+  const score = new Map();
+  for (const item of plan.items) {
+    const e = exercises.find((x) => x.id === item.id);
+    if (!e) continue;
+    for (const [m, w] of Object.entries(e.weights)) {
+      const r = REGION[m];
+      if (!r) continue;
+      const k = r[0];
+      score.set(k, [r, (score.get(k)?.[1] ?? 0) + w * item.count]);
+    }
+  }
+  return [...score.values()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([r]) => t(...r));
+}
+const fmt = (n, th) => Math.round(n).toLocaleString(th ? "th-TH" : "en-GB");
+function greeting(t, hour) {
+  return hour < 12
+    ? t("Good morning", "อรุณสวัสดิ์")
+    : hour < 18
+      ? t("Good afternoon", "สวัสดีตอนบ่าย")
+      : t("Good evening", "สวัสดีตอนเย็น");
+}
+/** Volumes of earlier sessions of the same type (oldest first), from the session reports. */
+function sameSession(c, plan) {
+  const { state, date, reportFor } = c;
+  const dates = [
+    ...new Set(
+      state.quests
+        .filter((q) => q.kind === "training" && q.date < date)
+        .map((q) => q.date),
+    ),
+  ].sort((a, b) => b.localeCompare(a));
+  const out = [];
+  for (const d of dates) {
+    const rep = reportFor(d);
+    if (!rep || rep.plan.extra || rep.plan.day !== plan.day) continue;
+    if (rep.rep.volume > 0) out.push([d, rep.rep.volume]);
+    if (out.length === 8) break;
+  }
+  return out.reverse();
+}
+/** Silver line chart for the Today card (Abyss card): gridlines, area wash, points. */
+function volumeChart(p, points, t, th) {
+  const ns = "http://www.w3.org/2000/svg",
+    svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 300 96");
+  svg.setAttribute("class", "abyss-chart");
+  svg.setAttribute("role", "img");
+  svg.setAttribute(
+    "aria-label",
+    t("Volume, earlier sessions: ", "ปริมาณฝึกครั้งก่อน ๆ: ") +
+      points
+        .map(([d, v]) => d + " " + fmt(v, th) + t(" kg", " กก."))
+        .join(", "),
+  );
+  const vals = points.map((x) => x[1]),
+    lo = Math.min(...vals),
+    hi = Math.max(...vals),
+    span = Math.max(1, hi - lo);
+  const xy = points.map(([, v], i) => [
+    8 + (284 * i) / Math.max(1, points.length - 1),
+    80 - (60 * (v - lo)) / span,
+  ]);
+  const add = (tag, attrs) => {
+    const e = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    svg.append(e);
+    return e;
+  };
+  for (const y of [20, 40, 60, 80])
+    add("line", { x1: 0, x2: 300, y1: y, y2: y, class: "grid" });
+  const grad = add("linearGradient", {
+    id: "abyss-wash",
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 1,
+  });
+  for (const [o, a] of [
+    [0, 0.34],
+    [1, 0],
+  ]) {
+    const st = document.createElementNS(ns, "stop");
+    st.setAttribute("offset", String(o));
+    st.setAttribute("stop-color", "#d9dce0");
+    st.setAttribute("stop-opacity", String(a));
+    grad.append(st);
+  }
+  const line = xy.map((q) => q.map((n) => n.toFixed(1)).join(",")).join(" ");
+  add("polygon", {
+    points: "8,96 " + line + " " + xy.at(-1)[0].toFixed(1) + ",96",
+    fill: "url(#abyss-wash)",
+  });
+  add("polyline", { points: line, class: "line" });
+  xy.forEach(([x, y], i) => {
+    add("circle", {
+      cx: x,
+      cy: y,
+      r: i === xy.length - 1 ? 4.2 : 3.2,
+      class: "dot",
+    });
+  });
+  p.append(svg);
+}
+/** Ring for the Daily overview: a silver arc around one figure. */
+function overviewRing(p, label, text, fraction, onClick) {
+  const b = action(p, "", onClick, "ov-ring");
+  const ns = "http://www.w3.org/2000/svg",
+    svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 80 80");
+  svg.setAttribute("aria-hidden", "true");
+  const c = 2 * Math.PI * 34;
+  svg.innerHTML =
+    '<circle cx="40" cy="40" r="34" class="ov-track"/><circle cx="40" cy="40" r="34" class="ov-arc" stroke-dasharray="' +
+    (c * Math.max(0, Math.min(1, fraction ?? 0))).toFixed(1) +
+    " " +
+    c.toFixed(1) +
+    '"/>';
+  const dial = node(b, "span", "", "ov-dial");
+  dial.append(svg);
+  node(dial, "b", text);
+  node(b, "span", label, "ov-label");
+  b.setAttribute("aria-label", label + " " + text);
+  return b;
+}
 export function command(c) {
+  const {
+      main,
+      state,
+      t,
+      date,
+      go,
+      xp,
+      context,
+      totals,
+      onDate,
+      days,
+      reasons,
+    } = c,
+    p = state.profile,
+    th = state.lang === "th",
+    project = activeProject(state),
+    player = p ? xp() : { level: 1, xp: 0, rank: "E" };
+  // Greeting and level replace the page title on Home.
+  const head = main.querySelector(".page-head");
+  if (head) {
+    head.replaceChildren();
+    head.classList.add("home-head");
+    const g = node(head, "div", "", "home-greet");
+    node(
+      g,
+      "h1",
+      greeting(t, c.hour ?? new Date().getHours()) +
+        (p?.name ? ", " + p.name : ""),
+    );
+    const lv = node(g, "div", "", "lv-row");
+    node(lv, "b", "LV " + player.level);
+    const into = player.xp % 300;
+    meter(lv, into, 300);
+    node(lv, "span", Math.round((100 * into) / 300) + "%", "lv-pct");
+    node(
+      lv,
+      "small",
+      fmt(player.xp, th) + " / " + fmt(player.level * 300, th) + " XP",
+    );
+  }
+  const columns = node(main, "div", "", "command-layout"),
+    left = node(columns, "div", "", "command-primary"),
+    right = node(columns, "aside", "", "command-rail");
+  // Project strip: the character stays small on Home (eyes and the project name).
+  const strip = action(
+    left,
+    "",
+    () => go(p ? "transformation" : "settings"),
+    "project-strip",
+  );
+  const label = node(strip, "span", "", "ps-name");
+  node(label, "b", project.name);
+  icon(label, "chevron").classList.add("ps-chev");
+  label.append(label.firstElementChild);
+  const eyes = node(strip, "span", "", "ps-eyes");
+  const female = p?.sex === "female";
+  const preset = ["toji", "jinwoo", "baki", "wayne"].includes(project.ref);
+  const art = project.image
+    ? project.image
+    : female
+      ? "art/player-female.webp"
+      : preset
+        ? "art/" + project.ref + "-license.webp"
+        : "art/reference-self.webp";
+  if (!state.cardShadow) {
+    eyes.style.backgroundImage = 'url("' + art + '")';
+    eyes.style.backgroundPosition = project.image
+      ? "50% 30%"
+      : (EYES[female ? "female" : project.ref] ?? "50% 30%");
+  } else eyes.classList.add("shadow");
+  strip.setAttribute(
+    "aria-label",
+    t("Open project ", "เปิดโปรเจกต์ ") + project.name,
+  );
+  // Today's workout: the main card on Home.
+  const day = p ? context() : null;
+  const today = node(left, "section", "", "today-card");
+  const top = node(today, "div", "", "today-top");
+  const what = node(top, "div");
+  node(what, "small", t("Today’s workout", "การฝึกวันนี้"), "kicker");
+  if (!p) {
+    node(what, "h2", t("Set up your player", "ตั้งค่าผู้เล่น"));
+    node(
+      what,
+      "p",
+      t("Your plan appears here after registration.", "แผนฝึกจะขึ้นที่นี่หลังลงทะเบียน"),
+      "muted",
+    );
+    action(
+      today,
+      t("Set up player", "ตั้งค่าผู้เล่น"),
+      () => go("settings"),
+      "primary pill-cta",
+    );
+  } else {
+    const { plan, r } = day;
+    const training = plan.items.length > 0;
+    node(what, "h2", t(...days[plan.day]));
+    const regions = training ? planRegions(plan, t) : [];
+    node(
+      what,
+      "p",
+      training
+        ? regions.join(" · ")
+        : plan.day === "recovery"
+          ? t("Light movement and mobility", "ขยับเบา ๆ และยืดเหยียด")
+          : t("Rest is part of the plan", "การพักคือส่วนหนึ่งของแผน"),
+      "today-muscles",
+    );
+    const history = training ? sameSession(c, plan) : [];
+    if (history.length) {
+      const last = node(top, "div", "", "today-last");
+      node(last, "small", t("Last session", "ครั้งก่อน"));
+      node(last, "strong", fmt(history.at(-1)[1], th) + t(" kg", " กก."));
+    }
+    if (training && history.length >= 2) volumeChart(today, history, t, th);
+    else if (training)
+      node(
+        today,
+        "p",
+        history.length
+          ? t(
+              "One " +
+                t(...days[plan.day]) +
+                " logged. The trend appears after the next one.",
+              "บันทึก " + t(...days[plan.day]) + " แล้ว 1 ครั้ง กราฟจะขึ้นหลังครั้งถัดไป",
+            )
+          : t(
+              "No " +
+                t(...days[plan.day]) +
+                " logged yet. Your first session sets the baseline.",
+              "ยังไม่มีบันทึก " + t(...days[plan.day]) + " ครั้งแรกจะเป็นจุดตั้งต้น",
+            ),
+        "today-empty",
+      );
+    if (r.mode === "stop") node(today, "p", t(...reasons.stop), "danger");
+    const done = onDate("quests")[0];
+    node(
+      today,
+      "p",
+      training
+        ? plan.items.length +
+            t(" exercises", " ท่า") +
+            " · " +
+            plan.minutes +
+            t(" min", " นาที")
+        : t("No sets planned today", "วันนี้ไม่มีเซตฝึก"),
+      "today-meta",
+    );
+    const cta = action(
+      today,
+      done
+        ? t("View today’s result", "ดูผลวันนี้")
+        : training
+          ? t("View workout", "ดูโปรแกรม")
+          : t("View plan", "ดูแผน"),
+      () => go("training"),
+      "primary pill-cta",
+    );
+    icon(cta, "arrow");
+    cta.append(cta.firstElementChild);
+  }
+  // Daily overview: readiness, energy and protein for the viewed day.
+  const total = totals(date);
+  const target = p ? nutrition(p, c.currentWeight()) : null;
+  const ov = node(left, "section", "", "overview");
+  node(ov, "h2", t("Daily overview", "ภาพรวมวันนี้"));
+  const rings = node(ov, "div", "", "ov-rings");
+  const score = day?.r.score;
+  overviewRing(
+    rings,
+    t("Readiness", "ความพร้อม"),
+    score != null
+      ? score + "%"
+      : day?.r.mode === "stop"
+        ? t("Stop", "งด")
+        : t("Check in", "เช็กอิน"),
+    score != null ? score / 100 : 0,
+    () => go(p ? "recovery" : "settings"),
+  );
+  overviewRing(
+    rings,
+    t("Calories", "แคลอรี"),
+    fmt(total.kcal, th),
+    p ? total.kcal / p.kcal : 0,
+    () => go(p ? "food" : "settings"),
+  );
+  overviewRing(
+    rings,
+    t("Protein", "โปรตีน"),
+    Math.round(total.protein) + t("g", " ก."),
+    target ? total.protein / target.protein : 0,
+    () => go(p ? "food" : "settings"),
+  );
+  const quests = node(left, "section", "", "quest-window");
+  heading(quests, t("Daily quests", "ภารกิจประจำวัน"), "target");
+  const items = [
+    [
+      t("Training or recovery mission", "ฝึกหรือพักฟื้นตามแผน"),
+      100,
+      onDate("quests").length > 0,
+      "training",
+    ],
+    [
+      t("Meet protein target", "รับโปรตีนตามเป้า"),
+      50,
+      p && total.protein >= nutrition(p).protein,
+      "food",
+    ],
+    [
+      t("Meet energy target", "รับพลังงานตามเป้า"),
+      50,
+      p && Math.abs(total.kcal - p.kcal) <= p.kcal * 0.1,
+      "food",
+    ],
+    [
+      t("Record body measurements", "บันทึกสัดส่วนร่างกาย"),
+      25,
+      onDate("measures").length > 0,
+      "status",
+    ],
+  ];
+  for (const [name, points, done, route] of items) {
+    const b = action(quests, "", () => go(p ? route : "settings"), "quest-row");
+    node(b, "span", done ? "✓" : "", "quest-check");
+    node(b, "span", name);
+    node(b, "small", "+" + points + " XP");
+  }
+  const weight = p ? c.currentWeight() : null;
+  const analysis = node(right, "section", "", "intel");
+  heading(analysis, t("Strength analysis", "วิเคราะห์ความแข็งแรง"), "target");
+  strengthPanel(analysis, {
+    state: withBaseline(state, date),
+    date,
+    weight,
+    t,
+  });
+  const pr = node(right, "section", "", "intel");
+  heading(pr, t("Recent records", "สถิติล่าสุด"), "progress");
+  const rec = records(state, date).slice(0, 2);
+  if (!rec.length)
+    node(
+      pr,
+      "p",
+      t(
+        "Log a working set to establish your first record.",
+        "บันทึกเซตจริงเพื่อสร้างสถิติแรก",
+      ),
+      "muted",
+    );
+  for (const s of rec) {
+    const e = exercises.find((x) => x.id === s.exercise);
+    node(
+      pr,
+      "p",
+      (e ? t(e.name, e.nameTh) : s.exercise) +
+        "  ·  " +
+        t(...loadText(s.exercise, s.load)) +
+        " × " +
+        s.reps,
+    );
+  }
+}
+/** STATUS window and player licence card (shown on the Player status page). */
+export function statusHero(c, parent) {
   const {
       main,
       state,
@@ -55,10 +476,7 @@ export function command(c) {
     total = totals(date),
     target = p ? nutrition(p, weight) : null,
     ref = refs.find((r) => r[0] === project.ref);
-  const columns = node(main, "div", "", "command-layout"),
-    left = node(columns, "div", "", "command-primary"),
-    right = node(columns, "aside", "", "command-rail");
-  const hero = node(left, "section", "", "player-hero status-hero");
+  const hero = node(parent, "section", "", "player-hero status-hero");
   const latest = (k) =>
     state.measures
       .filter((m) => m.date <= date && m[k])
@@ -118,14 +536,6 @@ export function command(c) {
   node(ex, "span", player.xp + " XP");
   node(ex, "small", " / " + player.level * 300 + " XP");
   meter(id, player.xp % 300, 300);
-  const next = p ? "status" : "settings";
-  const open = action(
-    id,
-    p ? t("Player status", "สถานะผู้เล่น") : t("Set up player", "ตั้งค่าผู้เล่น"),
-    () => go(next),
-    "hero-link",
-  );
-  icon(open, "arrow");
   const hunter = p
     ? hunterProfile(withBaseline(state, date), date, weight)
     : null;
@@ -211,148 +621,6 @@ export function command(c) {
         "muted-note",
       );
   }
-  const day = p ? context() : null;
-  const ops = node(left, "section", "", "daily-ops");
-  heading(ops, t("Daily operations", "ภารกิจวันนี้"), "training");
-  const tiles = node(ops, "div", "", "op-grid");
-  for (const [key, title, value, meta] of [
-    [
-      "training",
-      t("Training mission", "ภารกิจฝึก"),
-      day ? t(...days[day.plan.day]) : "—",
-      day?.plan.minutes
-        ? day.plan.minutes + " min"
-        : t("Session plan", "แผนการฝึก"),
-    ],
-    [
-      "food",
-      t("Nutrition", "โภชนาการ"),
-      Math.round(total.kcal) + " kcal",
-      p
-        ? t("Target ", "เป้าหมาย ") + p.kcal + " kcal"
-        : t("Set your target", "ตั้งเป้าหมาย"),
-    ],
-    [
-      "recovery",
-      t("Recovery", "การฟื้นตัว"),
-      day?.r.score != null
-        ? day.r.score + " / 100"
-        : day?.r.mode === "stop"
-          ? t("Suspended", "งดฝึก")
-          : t("Check-in", "เช็กอิน"),
-      day?.r.mode === "stop"
-        ? t("Review symptoms", "ทบทวนอาการ")
-        : t("Daily readiness", "ความพร้อมวันนี้"),
-    ],
-  ]) {
-    const b = action(tiles, "", () => go(p ? key : "settings"), "op-tile");
-    icon(b, key);
-    node(b, "small", title);
-    node(b, "strong", value);
-    node(b, "span", meta);
-  }
-  if (day?.r.mode === "stop") node(ops, "p", t(...reasons.stop), "danger");
-  const quests = node(left, "section", "", "quest-window");
-  heading(quests, t("Daily quests", "ภารกิจประจำวัน"), "target");
-  const items = [
-    [
-      t("Training or recovery mission", "ฝึกหรือพักฟื้นตามแผน"),
-      100,
-      onDate("quests").length > 0,
-      "training",
-    ],
-    [
-      t("Meet protein target", "รับโปรตีนตามเป้า"),
-      50,
-      p && total.protein >= nutrition(p).protein,
-      "food",
-    ],
-    [
-      t("Meet energy target", "รับพลังงานตามเป้า"),
-      50,
-      p && Math.abs(total.kcal - p.kcal) <= p.kcal * 0.1,
-      "food",
-    ],
-    [
-      t("Record body measurements", "บันทึกสัดส่วนร่างกาย"),
-      25,
-      onDate("measures").length > 0,
-      "status",
-    ],
-  ];
-  for (const [name, points, done, route] of items) {
-    const b = action(quests, "", () => go(p ? route : "settings"), "quest-row");
-    node(b, "span", done ? "✓" : "", "quest-check");
-    node(b, "span", name);
-    node(b, "small", "+" + points + " XP");
-  }
-  const analysis = node(right, "section", "", "intel");
-  heading(analysis, t("Strength analysis", "วิเคราะห์ความแข็งแรง"), "target");
-  strengthPanel(analysis, {
-    state: withBaseline(state, date),
-    date,
-    weight,
-    t,
-  });
-  const pr = node(right, "section", "", "intel");
-  heading(pr, t("Recent records", "สถิติล่าสุด"), "progress");
-  const rec = records(state, date).slice(0, 2);
-  if (!rec.length)
-    node(
-      pr,
-      "p",
-      t(
-        "Log a working set to establish your first record.",
-        "บันทึกเซตจริงเพื่อสร้างสถิติแรก",
-      ),
-      "muted",
-    );
-  for (const s of rec) {
-    const e = exercises.find((x) => x.id === s.exercise);
-    node(
-      pr,
-      "p",
-      (e ? t(e.name, e.nameTh) : s.exercise) +
-        "  ·  " +
-        t(...loadText(s.exercise, s.load)) +
-        " × " +
-        s.reps,
-    );
-  }
-  const obj = node(right, "section", "", "intel objective");
-  obj.style.backgroundImage =
-    "linear-gradient(90deg,#0c1623 18%,#0b1729cc),url(./art/" +
-    ref[2] +
-    ".webp)";
-  heading(obj, t("Transformation", "โปรเจกต์เปลี่ยนแปลง"), "transformation");
-  node(obj, "h3", project.name);
-  node(obj, "small", t("Muscle priorities", "กล้ามเนื้อเป้าหมาย"), "kicker");
-  node(
-    obj,
-    "p",
-    project.priority ? priorityText(project.priority, t) : t(ref[5], ref[6]),
-  );
-  const edit = action(
-    obj,
-    t("View project", "ดูโปรเจกต์"),
-    () => go(p ? "transformation" : "settings"),
-    "text-action",
-  );
-  icon(edit, "arrow");
-  const recommendation = node(right, "section", "", "next-action");
-  node(recommendation, "small", t("Next action", "ขั้นตอนถัดไป"), "kicker");
-  const b = action(
-    recommendation,
-    !p
-      ? t("Create player profile", "สร้างโปรไฟล์")
-      : day.r.mode === "unknown"
-        ? t("Complete recovery check-in", "ประเมินการฟื้นตัว")
-        : t("Review today’s mission", "ดูภารกิจวันนี้"),
-    () =>
-      go(!p ? "settings" : day.r.mode === "unknown" ? "recovery" : "training"),
-    "text-action",
-  );
-  icon(b, "arrow");
 }
 function heading(p, title, key) {
   const h = node(p, "h2", title, "section-title");
@@ -452,7 +720,7 @@ export function trend(p, points, unit, t) {
       .join(" "),
   );
   path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "#73d5ff");
+  path.setAttribute("stroke", "#e3e5e8");
   path.setAttribute("stroke-width", "2.5");
   svg.append(path);
   p.append(svg);
