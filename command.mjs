@@ -13,7 +13,12 @@ import {
   records,
   ring,
 } from "./interface.mjs";
-import { activeProject, refs, presetTargets } from "./transformation.mjs";
+import {
+  activeProject,
+  refs,
+  presetTargets,
+  priorityText,
+} from "./transformation.mjs";
 import { nutrition, readiness, withBaseline } from "./engine.mjs";
 import { hunterProfile, PORTRAITS, BUILDS } from "./rank.mjs";
 import { exercises, loadText } from "./exercises.mjs";
@@ -185,7 +190,7 @@ export function command(c) {
         ? "—"
         : i === 4
           ? pullUpText(withBaseline(state, date), date, weight)
-          : v.toFixed(2) + "× BW",
+          : v.toFixed(2) + t("× BW", " เท่าน้ำหนักตัว"),
     );
   });
   if (gaps.length) {
@@ -201,7 +206,7 @@ export function command(c) {
         "small",
         t(
           "Preset suggestion · edit in Transformation",
-          "ค่าแนะนำจากพรีเซ็ต · แก้ได้ในหน้า Transformation",
+          "ค่าแนะนำจากพรีเซ็ต · แก้ได้ในหน้าโปรเจกต์เปลี่ยนแปลง",
         ),
         "muted-note",
       );
@@ -322,7 +327,11 @@ export function command(c) {
   heading(obj, t("Transformation", "โปรเจกต์เปลี่ยนแปลง"), "transformation");
   node(obj, "h3", project.name);
   node(obj, "small", t("Muscle priorities", "กล้ามเนื้อเป้าหมาย"), "kicker");
-  node(obj, "p", project.priority || t(ref[5], ref[6]));
+  node(
+    obj,
+    "p",
+    project.priority ? priorityText(project.priority, t) : t(ref[5], ref[6]),
+  );
   const edit = action(
     obj,
     t("View project", "ดูโปรเจกต์"),

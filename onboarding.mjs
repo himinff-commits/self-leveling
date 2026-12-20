@@ -549,6 +549,17 @@ export function renderOnboarding({
     line(t("Activity multiplier", "ตัวคูณกิจกรรม"), String(s.activity));
     const update = () => {
       const k = num(kcal) || 0;
+      if (!(k > 0)) {
+        recKcal.textContent = "";
+        pace.textContent = t(
+          "Enter your daily calories to see your pace.",
+          "กรอกแคลต่อวันเพื่อดูว่าน้ำหนักจะเปลี่ยนเร็วแค่ไหน",
+        );
+        pace.classList.remove("warn");
+        meals.textContent = "";
+        macros?.refresh();
+        return;
+      }
       recKcal.textContent =
         t("You chose ", "คุณเลือก ") +
         k.toLocaleString() +
@@ -733,9 +744,9 @@ export function renderOnboarding({
     );
     const g = el("div", body, undefined, "ob-grid");
     const lifts = [
-      ["bench-press", t("Bench press 1RM (kg)", "Bench 1RM (กก.)"), 1, 500],
-      ["squat", t("Squat 1RM (kg)", "Squat 1RM (กก.)"), 1, 500],
-      ["deadlift", t("Deadlift 1RM (kg)", "Deadlift 1RM (กก.)"), 1, 500],
+      ["bench-press", t("Bench press 1RM (kg)", "เบนช์เพรส 1RM (กก.)"), 1, 500],
+      ["squat", t("Squat 1RM (kg)", "สควอท 1RM (กก.)"), 1, 500],
+      ["deadlift", t("Deadlift 1RM (kg)", "เดดลิฟต์ 1RM (กก.)"), 1, 500],
       ["pull-up", t("Pull-ups (max reps)", "ดึงข้อ (ครั้ง)"), 1, 100],
     ].map(([id, label, min, max]) => [
       id,

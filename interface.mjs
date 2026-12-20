@@ -84,7 +84,10 @@ export function crystalCrest(p, rank) {
     `<text x="48" y="${y}" text-anchor="middle" font-family="SL Blade, Georgia, serif" font-weight="900" font-size="${size}" ${extra}>${rank}</text>`;
   const badge = node(p, "span", "", "crest-crystal");
   badge.setAttribute("role", "img");
-  badge.setAttribute("aria-label", "Rank " + rank);
+  badge.setAttribute(
+    "aria-label",
+    (document.documentElement.lang === "th" ? "แรงก์ " : "Rank ") + rank,
+  );
   badge.innerHTML = `<svg viewBox="0 0 96 96" aria-hidden="true"><defs>
 <linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".35" stop-color="${b}"/><stop offset=".55" stop-color="${a}"/><stop offset=".75" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>
 <clipPath id="${id}t">${text("")}</clipPath>
@@ -144,12 +147,13 @@ function axisValue(state, date, weight, id) {
 }
 /** Status-row text for the pull-up axis ("12 reps" or "BW+20 × 5"). */
 export function pullUpText(state, date, weight) {
+  const th = state.lang === "th";
   const b = bodyweightBest(
     goodSets(state, date).filter((s) => s.exercise === "pull-up"),
     "pull-up",
     weight,
   );
-  return b ? bodyweightText(b) : null;
+  return b ? bodyweightText(b, th) : null;
 }
 export const radarAxes = axes;
 export function strengthRadar(p, { state, date, weight, t }) {
@@ -229,7 +233,8 @@ export function strengthRadar(p, { state, date, weight, t }) {
       "  ·  " +
       (values[i] === null
         ? t("Awaiting working sets", "รอบันทึกเซตจริง")
-        : values[i].toFixed(i === 4 ? 0 : 2) + (i === 4 ? " reps" : " × BW"));
+        : values[i].toFixed(i === 4 ? 0 : 2) +
+          (i === 4 ? t(" reps", " ครั้ง") : t(" × BW", " เท่าน้ำหนักตัว")));
   }
   choose(
     values.findIndex((v) => v !== null) < 0
@@ -254,13 +259,18 @@ export function strengthPanel(parent, context) {
   const { state, date, t } = context;
   const choices = node(parent, "div", "", "lift-switch");
   const content = node(parent, "div");
-  const buttons = ["Stats", "Radar"].map((name) =>
-    action(choices, name, () => show(name)),
+  const views = [
+    ["Stats", t("Stats", "ค่าสถานะ")],
+    ["Radar", t("Radar", "เรดาร์")],
+  ];
+  const buttons = views.map(([name, label]) =>
+    action(choices, label, () => show(name)),
   );
   function show(name) {
     sessionStorage.setItem("strength-view", name);
-    for (const b of buttons)
-      b.setAttribute("aria-pressed", String(b.textContent === name));
+    views.forEach(([key], i) =>
+      buttons[i].setAttribute("aria-pressed", String(key === name)),
+    );
     content.replaceChildren();
     if (name === "Radar") return strengthRadar(content, context);
     const card = node(content, "div", "", "lift-window");

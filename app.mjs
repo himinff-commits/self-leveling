@@ -69,8 +69,14 @@ import {
   bodyweightIds,
 } from "./exercises.mjs";
 import { exerciseArt } from "./art.mjs";
-import { hunterProfile, BUILDS, bodyweightBest } from "./rank.mjs";
+import {
+  hunterProfile,
+  BUILDS,
+  bodyweightBest,
+  bodyweightText,
+} from "./rank.mjs";
 import { references } from "./evidence.mjs";
+import { evidenceTh, designTh, confidenceTh } from "./evidence-th.mjs";
 import { fresh, transact, validate } from "./storage.mjs";
 const main = document.querySelector("main"),
   nav = document.querySelector("nav"),
@@ -285,13 +291,16 @@ function standingSwaps(s, d) {
     ...(s.swaps?.[d] || {}),
   };
 }
-function currentWeight() {
+/** Latest body weight logged on or before the viewed day, or null. */
+function loggedWeight() {
   return (
     [...state.measures]
-      .filter((m) => m.date <= date)
-      .sort((a, b) => b.date.localeCompare(a.date))[0]?.weight ??
-    state.profile.weight
+      .filter((m) => m.date <= date && Number.isFinite(m.weight))
+      .sort((a, b) => b.date.localeCompare(a.date))[0]?.weight ?? null
   );
+}
+function currentWeight() {
+  return loggedWeight() ?? state.profile.weight;
 }
 function totals(d) {
   return onDate("meals", d).reduce(
@@ -877,6 +886,14 @@ function render() {
   clearInterval(workoutTicker);
   clearInterval(restTicker);
   document.documentElement.lang = state.lang;
+  // Static labels in index.html follow the chosen language too.
+  for (const [sel, attr, en, th] of [
+    ["#nav", "aria-label", "Modules", "เมนู"],
+    ["#dock", "aria-label", "Mobile", "เมนูมือถือ"],
+  ])
+    document.querySelector(sel)?.setAttribute(attr, t(en, th));
+  const skip = document.querySelector("a.skip");
+  if (skip) skip.textContent = t("Skip to content", "ข้ามไปที่เนื้อหา");
   document.body.dataset.page = page;
   document.body.classList.toggle("collapsed", collapsed);
   document.body.classList.toggle("drawer-open", drawerOpen);
@@ -2888,13 +2905,13 @@ function food() {
         0,
       ),
       goal,
-      key === "kcal" ? "kcal" : "g",
+      key === "kcal" ? "kcal" : t("g", "ก."),
     );
   metric(
     gauges,
     t("Fiber logged", "ใยอาหารที่บันทึก"),
     todayMeals.length && todayMeals.every((m) => Number.isFinite(m.fiber))
-      ? todayMeals.reduce((a, m) => a + m.fiber, 0) + " g"
+      ? todayMeals.reduce((a, m) => a + m.fiber, 0) + t(" g", " ก.")
       : "—",
   );
 
@@ -2906,13 +2923,17 @@ function food() {
     "p",
     b,
     p.kcal +
-      " kcal · P " +
-      targets.protein +
-      " g · C " +
-      targets.carbs +
-      " g · F " +
+      " kcal · " +
+      t(
+        "P " + targets.protein + " g · C " + targets.carbs + " g · F ",
+        "โปรตีน " +
+          targets.protein +
+          " ก. · คาร์บ " +
+          targets.carbs +
+          " ก. · ไขมัน ",
+      ) +
       targets.fat +
-      " g",
+      t(" g", " ก."),
   );
   msg(
     b,
@@ -2958,8 +2979,7 @@ function food() {
       " " +
       Math.round(sum.kcal) +
       " kcal · " +
-      sum.protein +
-      " g P",
+      t(sum.protein + " g P", "โปรตีน " + sum.protein + " ก."),
   );
   const g = form(main, t("Log a meal", "บันทึกมื้ออาหาร"), (d) =>
     // Price is optional; an empty field is stored as 0.
@@ -3141,7 +3161,12 @@ function status() {
     hunter = hunterProfile(withBaseline(state, date), date, mass);
   const rank = hunter?.rank ?? "E";
   const b = box(main, t("Player record", "บันทึกผู้เล่น"), true);
-  el("strong", b, "Rank " + rank + " · " + player.xp + " XP", "metric");
+  el(
+    "strong",
+    b,
+    t("Rank ", "แรงก์ ") + rank + " · " + player.xp + " XP",
+    "metric",
+  );
   msg(
     b,
     mass +
@@ -3202,7 +3227,9 @@ function status() {
       return (
         langName(e) +
         " · " +
-        (l.text ?? l.ratio.toFixed(2) + "× BW") +
+        (l.reps !== undefined
+          ? bodyweightText(l, state.lang === "th")
+          : l.ratio.toFixed(2) + t("× BW", " เท่าน้ำหนักตัว")) +
         " · " +
         Math.round(l.score) +
         (l.baseline ? t(" (baseline)", " (ค่าเริ่มต้น)") : "")
@@ -3288,7 +3315,7 @@ function status() {
         bodyBest ??
           (vals.length ? Math.max(...vals) / (reps || body ? 1 : mass) : null),
         reps || body ? 20 : 2,
-        reps || body ? "reps" : "× BW",
+        reps || body ? t("reps", "ครั้ง") : t("× BW", "เท่าน้ำหนักตัว"),
       ];
     });
     radar(plot, axes);
@@ -3437,15 +3464,21 @@ function science() {
     main,
     t(
       "Research findings and their limits. Prototype thresholds are configurable engineering choices.",
-      "หลักฐานและข้อจำกัด ค่าเกณฑ์ของระบบเป็นสมมติฐานทางวิศวกรรม",
+      "ผลงานวิจัยและข้อจำกัด ชื่องานวิจัยคงไว้เป็นภาษาต้นฉบับเพื่อให้ค้นต่อได้ ค่าเกณฑ์ของระบบเป็นการออกแบบทางวิศวกรรม",
     ),
   );
   for (const r of references) {
     const d = el("details", main);
+    const th = state.lang === "th" ? evidenceTh[r.id] : null;
     el("summary", d, r.year + " · " + r.title);
-    el("p", d, r.finding);
-    msg(d, r.limitation);
-    msg(d, r.studyDesign + " · " + r.confidence);
+    el("p", d, th ? th[0] : r.finding);
+    msg(d, th ? th[1] : r.limitation);
+    msg(
+      d,
+      t(r.studyDesign, designTh[r.studyDesign] ?? r.studyDesign) +
+        " · " +
+        t(r.confidence, confidenceTh[r.confidence] ?? r.confidence),
+    );
     const a = el("a", d, r.doi);
     a.href = "https://doi.org/" + r.doi;
     a.rel = "noopener noreferrer";
@@ -4661,15 +4694,17 @@ function settings() {
   const macros = macroPicker(f, {
     t,
     formNames: true,
+    // A logged body weight wins; otherwise the weight typed in this form.
     weight: () =>
-      state.profile ? currentWeight() : field("weight")?.valueAsNumber || 0,
+      (state.profile && loggedWeight()) || field("weight")?.valueAsNumber || 0,
     kcal: () => field("kcal")?.valueAsNumber || 0,
-    goal: p.goal,
+    goal: () => field("goal")?.value || p.goal,
     value: p.kcal
       ? { macro: p.macro, proteinPerKg: p.proteinPerKg, fat: p.fat }
       : undefined,
   });
-  field("kcal")?.addEventListener("input", () => macros.refresh());
+  for (const k of ["kcal", "weight"])
+    field(k)?.addEventListener("input", () => macros.refresh());
   select(
     f,
     "sex",
@@ -4729,6 +4764,7 @@ function settings() {
     ],
     p.level || "beginner",
   );
+  field("goal")?.addEventListener("change", () => macros.refresh());
   btn(
     f,
     t("Recalculate calories from these answers", "คำนวณแคลใหม่จากคำตอบนี้"),
@@ -4847,7 +4883,7 @@ function settings() {
       }),
     );
     for (const [k, v] of Object.entries(e.weights))
-      n(fields, k, k, k, state.weights?.[e.id]?.[k] ?? v, 0, 1);
+      n(fields, k, ...muscleLabel(k), state.weights?.[e.id]?.[k] ?? v, 0, 1);
   }
   pick.onchange = editWeights;
   editWeights();
@@ -4900,12 +4936,21 @@ async function boot() {
     state = await transact();
     // liveDate() needs the records to tell a running session from a finished one.
     date = liveDate();
-    try {
-      const response = await fetch("./local-profile.json");
-      if (response.ok) defaults = await response.json();
-    } catch {
-      /* Private defaults are optional on fresh and offline installations. */
-    }
+    // Private registration defaults exist only on Min's own computer (never
+    // deployed), so only look for them there, and only before registration.
+    // Elsewhere the request would just be a 404 (GitHub Pages).
+    if (
+      !state.profile &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+    )
+      try {
+        const response = await fetch("./local-profile.json", {
+          cache: "no-store",
+        });
+        if (response.ok) defaults = await response.json();
+      } catch {
+        /* Private defaults are optional on fresh and offline installations. */
+      }
     render();
     if (state.profile) pendingWeekly();
     // Ask the browser not to evict local records under storage pressure (Safari, Chrome).

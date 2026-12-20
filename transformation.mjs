@@ -55,6 +55,12 @@ export const refs = [
     "กำหนดเอง",
   ],
 ];
+/** A saved priority that is a preset's English focus text shows in the chosen
+ * language (registration stores the English text; saved data stays unchanged). */
+export function priorityText(priority, t) {
+  const preset = refs.find((r) => r[5] === priority && r[5] !== "Custom");
+  return preset ? t(preset[5], preset[6]) : priority;
+}
 /** Starting targets suggested for each preset (editable; used only when the player has not set their own).
  * Ratios are natural-lifter ranges, not the drawn character's exaggerated proportions. */
 export const presetTargets = {
@@ -294,13 +300,13 @@ export function renderTransformation({
       fields,
       t("Muscle priorities", "กล้ามเนื้อเป้าหมาย"),
       "text",
-      saved?.priority ? saved.priority : t(r[5], r[6]),
+      saved?.priority ? priorityText(saved.priority, t) : t(r[5], r[6]),
     );
     priority.maxLength = 160;
     const targets = [
       ["shoulder", t("Target shoulder / waist", "เป้าไหล่ / เอว")],
       ["chest", t("Target chest / waist", "เป้าอก / เอว")],
-      ["strength", t("Target bench e1RM (kg)", "เป้า bench e1RM (กก.)")],
+      ["strength", t("Target bench e1RM (kg)", "เป้าเบนช์ 1RM โดยประมาณ (กก.)")],
     ].map(([k, label]) => {
       const i = field(fields, label, "number", saved ? (saved[k] ?? "") : "");
       i.min = "0.01";
@@ -401,7 +407,7 @@ export function renderTransformation({
     .at(0);
   metric(
     g,
-    "Bench e1RM",
+    t("Bench e1RM", "เบนช์ 1RM โดยประมาณ"),
     (best ? best.value.toFixed(1) : "—") +
       " / " +
       (project.strength ?? "—") +

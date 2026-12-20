@@ -70,7 +70,7 @@ const make = (tag, parent, text, cls) => {
 /**
  * @param {HTMLElement} parent
  * @param {{ t: (en: string, th: string) => string, weight: number | (() => number), kcal: () => number,
- *   goal?: string, value?: { macro?: string, proteinPerKg?: number, fat?: number },
+ *   goal?: string | (() => string), value?: { macro?: string, proteinPerKg?: number, fat?: number },
  *   formNames?: boolean, onChange?: () => void }} o
  */
 export function macroPicker(parent, o) {
@@ -84,7 +84,7 @@ export function macroPicker(parent, o) {
     v.macro ??
     (v.proteinPerKg === undefined && v.fat
       ? "custom"
-      : o.goal === "cut"
+      : (typeof o.goal === "function" ? o.goal() : o.goal) === "cut"
         ? "highProtein"
         : "balanced");
   const preset = MACRO_PRESETS[style] ?? MACRO_PRESETS.balanced;
@@ -186,16 +186,48 @@ export function macroPicker(parent, o) {
       hidden[name] = i;
     }
 
-  let split = macroSplit(k0, kg(), protein, fatPct, o.goal);
+  let split = macroSplit(
+    k0,
+    kg(),
+    protein,
+    fatPct,
+    typeof o.goal === "function" ? o.goal() : o.goal,
+  );
   function draw() {
     const kcal = o.kcal() || 0;
-    split = macroSplit(kcal, kg(), protein, fatPct, o.goal);
+    const goal = typeof o.goal === "function" ? o.goal() : o.goal;
+    split = macroSplit(kcal, kg(), protein, fatPct, goal);
     for (const [i, el] of chipEls.entries()) {
       const on = STYLES[i][0] === style;
       el.classList.toggle("on", on);
       el.setAttribute("aria-checked", String(on));
     }
     desc.textContent = t(...STYLES.find((s) => s[0] === style)[2]);
+    box.classList.toggle("empty", !(kcal > 0));
+    if (!(kcal > 0)) {
+      // No calorie target yet: grams and percentages would be meaningless
+      // (fat is clamped to 25 g, so 25 g of 0 kcal read as 22,500 %).
+      for (const s of segs) s.style.width = "0%";
+      for (const x of [pG, cG, fG]) x.textContent = "—";
+      pSub.textContent = perKg(protein) + " g/kg";
+      cSub.textContent = "";
+      fSub.textContent = fatPct + " %";
+      sP.r.value = String(protein);
+      sP.out.textContent = perKg(protein);
+      sF.r.value = String(fatPct);
+      sF.out.textContent = fatPct + " %";
+      warn.textContent = t(
+        "Enter your daily calories to see grams.",
+        "กรอกแคลต่อวันก่อน แล้วระบบจะคำนวณเป็นกรัมให้",
+      );
+      if (hidden.macro) {
+        hidden.macro.value = style;
+        hidden.proteinPerKg.value = String(protein);
+        hidden.fat.value = String(split.fat);
+      }
+      o.onChange?.();
+      return;
+    }
     const e = [split.protein * 4, split.carbs * 4, split.fat * 9];
     const sum = e[0] + e[1] + e[2] || 1;
     for (const [i, s] of segs.entries())
@@ -205,7 +237,7 @@ export function macroPicker(parent, o) {
     cG.textContent = split.carbs + " g";
     cSub.textContent = (split.carbs / kg()).toFixed(1) + " g/kg";
     fG.textContent = split.fat + " g";
-    fSub.textContent = Math.round((split.fat * 900) / (kcal || 1)) + " %";
+    fSub.textContent = Math.round((split.fat * 900) / kcal) + " %";
     sP.r.value = String(protein);
     sP.out.textContent = perKg(protein);
     sF.r.value = String(fatPct);

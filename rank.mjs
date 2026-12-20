@@ -102,8 +102,13 @@ export function bodyweightBest(sets, id, bw) {
   }
   return best;
 }
-/** Display text for a bodyweight lift: "12 reps" or "BW+20 × 5". */
-export function bodyweightText(b) {
+/** Display text for a bodyweight lift: "12 reps" or "BW+20 × 5"
+ * (Thai: "12 ครั้ง" or "+20 กก. × 5 ครั้ง"). */
+export function bodyweightText(b, th = false) {
+  if (th)
+    return b.added
+      ? "+" + b.added + " กก. × " + b.setReps + " ครั้ง"
+      : Math.round(b.reps) + " ครั้ง";
   return b.added
     ? "BW+" + b.added + " × " + b.setReps
     : Math.round(b.reps) + " reps";
