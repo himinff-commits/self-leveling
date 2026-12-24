@@ -234,13 +234,3 @@ export const BUILDS = {
   elite: ["Elite physique", "ระดับท็อป"],
 };
 
-/** Card portrait for a body type; falls back to the shared art until each portrait is supplied. */
-export const PORTRAITS = {
-  thin: "art/player.webp",
-  average: "art/player.webp",
-  soft: "art/player.webp",
-  heavy: "art/player.webp",
-  athletic: "art/player.webp",
-  muscular: "art/player.webp",
-  elite: "art/player.webp",
-};

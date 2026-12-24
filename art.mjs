@@ -95,8 +95,8 @@ function motion(box, e, t, autoplay) {
   const set = (on) => {
     box.classList.toggle("playing", on);
     toggle.textContent = on
-      ? t("■ Still", "■ หยุด")
-      : t("▶ Play movement", "▶ ดูท่าเคลื่อนไหว");
+      ? t("Still", "ภาพนิ่ง")
+      : t("Play movement", "ดูท่าเคลื่อนไหว");
     toggle.setAttribute("aria-pressed", String(on));
   };
   toggle.onclick = (ev) => {

@@ -32,6 +32,9 @@ const paths = {
   progress: "M3 4v16h18 M6 15l4-4 3 2 6-8",
   science: "M8 3h8 M10 3v7L4 19q0 2 2 2h12q2 0 2-2l-6-9V3 M7 15h10",
   settings: "M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M9 15v6",
+  close: "M6 6l12 12 M18 6L6 18",
+  phone: "M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3z M10.5 18h3 M12 7v3l2 1.4",
+  swap: "M4 8h15 M15 4l4 4-4 4 M20 16H5 M9 12l-4 4 4 4",
   menu: "M3 6h18 M3 12h18 M3 18h18",
   arrow: "M5 12h14 M13 6l6 6-6 6",
   user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0 M4 21v-2a8 8 0 0 1 16 0v2",
@@ -270,9 +273,10 @@ export function ring(p, label, value, goal, unit) {
     "--fill",
     Math.max(0, Math.min(100, ((value || 0) / goal) * 100)) + "%",
   );
-  node(g, "b", value == null ? "—" : Math.round(value).toString());
+  const shown = (n) => Math.round(n).toLocaleString("en-GB");
+  node(g, "b", value == null ? "—" : shown(value));
   node(s, "strong", label);
-  node(s, "small", goal ? " / " + goal + " " + unit : unit);
+  node(s, "small", goal ? "/ " + shown(goal) + " " + unit : unit);
   return s;
 }
 

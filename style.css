@@ -1715,7 +1715,7 @@ main > section {
 .card-art {
   flex: 1;
   min-height: 240px;
-  background: url(art/player.webp) 74% 14% / auto 165% no-repeat;
+  background: #0c0d0f center / cover no-repeat;
   -webkit-mask-image: linear-gradient(180deg, #000000 78%, transparent);
   mask-image: linear-gradient(180deg, #000000 78%, transparent);
 }
@@ -2092,8 +2092,7 @@ main > section {
   clip-path: inherit;
   border: 1px solid #e6e7e9;
   background:
-    linear-gradient(112deg, #51545aed, #696d75bf 63%, #3d3f44ef),
-    url(art/toji-license.webp) 55% 28% / cover;
+    linear-gradient(112deg, #3a3c41, #55585e 60%, #303237);
 }
 .attribute-header {
   display: flex;
@@ -2426,9 +2425,6 @@ summary.attribute-line {
   border-radius: 14px;
   background: #101112cc;
   border-color: #676b72;
-}
-.shadow-mode .card-art.silhouette {
-  filter: none;
 }
 /* First-run flow */
 .onboard {
@@ -5323,4 +5319,652 @@ html[lang="th"]
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 0.6rem;
+}
+
+/* Swipe between the bottom-bar pages (swipe.mjs). */
+.swiping .shell {
+  overflow-x: clip;
+}
+.swiping main {
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (max-width: 760px) {
+  #dock button.swipe-to,
+  #dock button.swipe-to svg {
+    color: var(--ink);
+  }
+}
+
+/* ---- Phone polish, Dec 2026 ---- */
+:root {
+  --field: #16171a;
+  --field-line: #44474d;
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0c0e' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b6bac0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+button,
+summary,
+label,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+button:active,
+summary:active {
+  opacity: 0.72;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      opacity 0.12s,
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+}
+/* Fields: same corner as the buttons, room for a thumb. */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+select,
+textarea {
+  min-height: 48px;
+  border-radius: 12px;
+  background-color: var(--field);
+  border: 1px solid var(--field-line);
+}
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 18px;
+  text-overflow: ellipsis;
+}
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  margin: 0;
+  border: 1.5px solid #747980;
+  border-radius: 8px;
+  background: var(--field) center / 20px no-repeat;
+}
+input[type="checkbox"]:checked {
+  background-color: #f4f5f6;
+  border-color: #f4f5f6;
+  background-image: var(--check);
+}
+label.check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  line-height: 1.5;
+}
+.fields > label.check {
+  grid-column: 1 / -1;
+}
+.panel > label.check + label.check,
+.fields > label.check + label.check {
+  border-top: 1px solid var(--line);
+}
+/* Folding blocks: one chevron, not the browser's triangle. */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+main summary:not(.attribute-line, .exercise-gallery summary) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+main summary:not(.attribute-line, .exercise-gallery summary)::after {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: var(--chevron) center / contain no-repeat;
+}
+main details[open] > summary:not(.attribute-line, .exercise-gallery summary)::after {
+  transform: rotate(180deg);
+}
+main > details {
+  padding-block: 6px;
+}
+main details details,
+.panel details,
+.week-day details {
+  border-radius: 12px;
+}
+summary.study {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block: 8px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+summary.study small {
+  flex: 1 0 100%;
+  color: #a9adb3;
+  font-weight: 600;
+}
+summary.study span {
+  flex: 1;
+}
+/* Blocks that still had the old square frame. */
+.biometrics {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.exercise-card {
+  border-radius: 16px;
+}
+.macro-pick {
+  border-radius: 14px;
+}
+.quest-row small {
+  font: 600 13px/1.4 var(--body);
+}
+.week-day details {
+  padding: 0 14px;
+  background: none;
+}
+.week-day details[open] {
+  padding-bottom: 14px;
+}
+.week-day details summary {
+  margin: 0;
+}
+.entry-row {
+  border-bottom: 1px solid var(--line);
+}
+.panel > .entry-row:last-child {
+  border-bottom: 0;
+}
+/* Library card: the picture fills the top, its two controls sit in the corners as icons. */
+.exercise-gallery details {
+  padding: 0 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.exercise-gallery .art.compact {
+  margin: 0 -14px 12px;
+}
+.exercise-gallery .art-frame,
+.exercise-gallery .art-frame img {
+  border-radius: 0;
+}
+.art.compact .art-zoom,
+.art.compact .art-frame .art-play {
+  top: auto;
+  bottom: 6px;
+  width: 36px;
+  height: 36px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+.art.compact .art-zoom {
+  right: 6px;
+}
+.art.compact .art-frame .art-play {
+  left: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 0;
+  line-height: 0;
+  align-content: center;
+}
+.art.compact .art-play::before,
+.art.compact .art-frame:not(.playing) .art-play::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: #e8e9eb;
+  mask: var(--glyph) center / contain no-repeat;
+  -webkit-mask: var(--glyph) center / contain no-repeat;
+}
+.art.compact .art-play::before {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 4h4v16H6zM14 4h4v16h-4z'/%3E%3C/svg%3E");
+}
+.art.compact .art-frame:not(.playing) .art-play::before {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 4l13 8-13 8z'/%3E%3C/svg%3E");
+}
+.art.compact .art-frame:not(.playing) .art-play,
+.art.compact .art-frame:not(.playing) ~ .art-zoom {
+  top: 6px;
+  bottom: auto;
+}
+.status-id small,
+.status-id .phase-line,
+.gap-title {
+  font-family: var(--body);
+}
+.status-window .xp-line small {
+  letter-spacing: 0;
+}
+.quest-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.history-week {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding: 9px 14px;
+}
+.history-week b,
+.history-week span {
+  white-space: nowrap;
+}
+.rank-orbit span:last-child {
+  font: 600 12px/1 var(--body);
+  bottom: -20px;
+  white-space: nowrap;
+}
+.status-window .xp-line {
+  gap: 4px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  font-family: var(--body);
+  font-variant-numeric: tabular-nums;
+}
+.meter + button,
+.track + button,
+.track + .pill-cta {
+  margin-top: 14px;
+}
+/* Player card: the inked figure, front and back, with the week's work glowing. */
+.card-art.ink-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: space-between;
+  gap: 6px 0;
+  padding: 12px 8px 6px;
+  background: radial-gradient(75% 55% at 50% 34%, #1b2027, #0c0d0f 80%);
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.card-art.ink-card::after {
+  content: none;
+}
+.player-card .ink-names {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0 6px;
+  color: #b3b7bd;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ink-names b {
+  color: #8fd0ff;
+  font-weight: 700;
+}
+.ink-figure svg {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  overflow: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ink-glow {
+    animation: ink-breathe 3.6s ease-in-out infinite;
+  }
+}
+@keyframes ink-breathe {
+  50% {
+    opacity: 0.62;
+  }
+}
+/* Sections of a long page (phone only; wide screens show everything). */
+.page-tabs {
+  display: none;
+}
+#timebar {
+  display: none;
+}
+#timebar:not([hidden]) {
+  position: fixed;
+  z-index: 8;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 340px;
+  padding: 6px 8px 6px 16px;
+  overflow: hidden;
+  border: 1px solid var(--line-hi);
+  border-radius: 18px;
+  background: #1a1b1e;
+}
+.tb-main {
+  flex: 1;
+  display: flex;
+  gap: 22px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+.tb-main:hover {
+  background: none;
+}
+.tb-cell {
+  display: grid;
+  align-content: center;
+}
+.tb-cell[hidden] {
+  display: none;
+}
+.tb-cell small {
+  color: #b3b7bd;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.tb-cell b {
+  font: 700 19px / 1.2 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+#timebar.over .tb-rest b,
+#timebar.over .tb-rest small {
+  color: #e2bd86;
+}
+#timebar.paused .tb-total {
+  color: #a9adb3;
+}
+.tb-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.tb-line {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #ffffff1c;
+}
+.tb-line[hidden] {
+  display: none;
+}
+.tb-line::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: #f0f1f3;
+  transform: scaleX(var(--done, 0));
+  transform-origin: left;
+}
+#timebar.over .tb-line::before {
+  background: #e2bd86;
+}
+.lock-how ol {
+  margin: 8px 0;
+  padding-left: 22px;
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .page-tabs {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 0 0 14px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #131417;
+    scroll-margin-top: 10px;
+  }
+  .page-tabs button {
+    min-height: 44px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #a9adb3;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .page-tabs button[aria-selected="true"] {
+    background: #2b2d31;
+    color: var(--ink);
+  }
+  .other-section {
+    display: none !important;
+  }
+  /* The start button stays in reach; the time bar takes over once training runs. */
+  body:not(.timing) .dv-start {
+    position: sticky;
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    z-index: 3;
+    box-shadow: 0 10px 0 12px var(--bg);
+  }
+  /* Home is today: the trend and the strength panel are in Player status. */
+  .today-card .abyss-chart,
+  body[data-page="home"] .command-rail {
+    display: none;
+  }
+  .today-card {
+    padding: 16px;
+  }
+  #timebar:not([hidden]) {
+    right: 10px;
+    left: 10px;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    min-width: 0;
+  }
+  .focused #timebar:not([hidden]) {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .timing main {
+    padding-bottom: calc(158px + env(safe-area-inset-bottom));
+  }
+  .focused.timing main {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .actions button[type="submit"] {
+    width: 100%;
+    min-height: 50px;
+  }
+  #dock button {
+    position: relative;
+  }
+  #dock button[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 28px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ink);
+    transform: translateX(-50%);
+  }
+  #message:not(:empty) {
+    right: 12px;
+    left: 12px;
+    max-width: none;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    border: 1px solid var(--line-hi);
+    border-radius: 14px;
+    background: #222428;
+    font-size: 14px;
+    text-align: center;
+  }
+  .timing #message:not(:empty) {
+    bottom: calc(142px + env(safe-area-inset-bottom));
+  }
+  /* Four rings in one row; the check-in figures sit beside the readiness ring. */
+  .biometrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px 6px;
+    align-items: start;
+    padding: 16px 10px;
+  }
+  .biometrics .ring-stat strong {
+    font-size: 14px;
+  }
+  .biometrics .ring-stat small {
+    font-size: 12px;
+  }
+  .biometrics > .stat {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 10px 6px 0;
+    border-top: 1px solid var(--line);
+  }
+  body[data-page="recovery"] .biometrics {
+    grid-template-columns: 116px repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+  body[data-page="recovery"] .biometrics .ring-stat {
+    grid-row: 1 / span 3;
+  }
+  body[data-page="recovery"] .biometrics > .stat {
+    grid-column: auto;
+    display: grid;
+    padding: 0;
+    border: 0;
+  }
+  .filter-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter-strip > :first-child {
+    grid-column: 1 / -1;
+  }
+  .chip,
+  .macro-chip,
+  .lift-switch button,
+  .plan-links button {
+    min-height: 44px;
+  }
+  .dv-back {
+    width: 44px;
+    height: 44px;
+    margin-left: -10px;
+  }
+  .art:not(.compact) .art-play,
+  .art:not(.compact) .art-zoom {
+    min-height: 40px;
+  }
+  .art:not(.compact) .art-zoom {
+    min-width: 40px;
+  }
+  /* A 36 px circle on a small card, with a 48 px place to press. */
+  .art.compact .art-zoom::after,
+  .art.compact .art-play::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+  .status-banner .meter,
+  .status-banner .track,
+  .status-banner progress {
+    width: 100%;
+    max-width: none;
+  }
+  /* Player card and STATUS window stand on their own; no third frame around them. */
+  .player-hero.status-hero {
+    gap: 14px;
+    padding: 0;
+    overflow: visible;
+    clip-path: none;
+    border: 0;
+    background: none;
+  }
+  .status-hero::after {
+    content: none;
+  }
+  .player-card {
+    border-radius: var(--radius);
+    border-color: var(--line-hi);
+    box-shadow: none;
+  }
+  .status-banner {
+    padding-right: 16px;
+    min-height: 0;
+  }
+  .status-banner > .metric:first-of-type,
+  .status-banner > p,
+  .status-banner > h2 {
+    margin-right: 118px;
+  }
+  .rank-orbit {
+    top: 18px;
+    right: 16px;
+    width: 96px;
+  }
+  .rank-track {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 8px;
+    max-width: none;
+    margin: 18px 4px 16px;
+  }
+  .rank-track .crest {
+    width: 100%;
+    height: 34px;
+  }
+  .rank-track .crest::after {
+    content: none;
+  }
+  .rank-track .crest > .crest-l.crest-l {
+    font-size: 13px;
+    letter-spacing: -0.04em;
+  }
+  .shadow-toggle {
+    min-height: 44px;
+    border-radius: 22px;
+  }
+  .dv-side,
+  .tile-now,
+  .art-play,
+  .status-title i {
+    font-size: 12px;
+  }
+  .lift-switch,
+  .plan-links {
+    gap: 8px;
+  }
+  /* The STATUS window: readable at arm's length. */
+  .status-window small,
+  .status-window .stat-row,
+  .status-window .xp-line,
+  .week-pill span,
+  .art-phases span,
+  .attribute-header span,
+  .attribute-line small,
+  .lift-window footer {
+    font-size: 12px;
+  }
 }

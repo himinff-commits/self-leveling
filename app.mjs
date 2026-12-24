@@ -1,4 +1,10 @@
-import { command, progressView, trend, statusHero } from "./command.mjs";
+import {
+  command,
+  progressView,
+  sessionTrend,
+  statusHero,
+  trend,
+} from "./command.mjs";
 import {
   node,
   action,
@@ -98,14 +104,13 @@ import {
   transact,
   validate,
 } from "./storage.mjs";
+import { TABS, watchSwipe } from "./swipe.mjs";
 const main = document.querySelector("main"),
   nav = document.querySelector("nav"),
   notice = document.querySelector("#message");
 let state = fresh(),
   page = "home",
   date = isoDay(),
-  timerEnd = 0,
-  ticker,
   defaults = {},
   timerDuration = 120;
 const t = (en, th) => (state.lang === "th" ? th : en);
@@ -121,14 +126,33 @@ const titles = {
   science: ["Science library", "งานวิจัย"],
   settings: ["Settings", "ตั้งค่า"],
 };
+/** Sections of the long pages. On the phone one shows at a time; wide screens show all. */
+const SECTIONS = {
+  training: [
+    ["Today", "วันนี้"],
+    ["This week", "สัปดาห์นี้"],
+    ["Exercises", "ท่าละเอียด"],
+    ["Log", "จดเซต"],
+  ],
+  status: [
+    ["Overview", "ภาพรวม"],
+    ["Log", "จดค่า"],
+    ["Analysis", "วิเคราะห์"],
+  ],
+  settings: [
+    ["Profile", "โปรไฟล์"],
+    ["Schedule", "ตาราง"],
+    ["App", "แอป"],
+  ],
+};
+let section = 0;
 let collapsed = false,
   drawerOpen = false,
   focusMission = false,
   /** Focus mode: base id of the exercise card being previewed (null = the active one). */
   /** @type {string | null} */ focusView = null,
   /** Focus mode: exercise the player chose to do next today ("Do this one now"). */
-  focusPick = { date: "", base: "" },
-  workoutTicker;
+  focusPick = { date: "", base: "" };
 // Workout clock survives page changes and reloads during a session (per device, per day).
 const WORKOUT_KEY = "self-leveling-workout";
 /** Today's date, except while a workout that started yesterday is still running:
@@ -181,19 +205,21 @@ function setWorkoutStart(start) {
   writeClock(start === null ? null : { date, start });
 }
 /** Rest countdown left when the workout was paused, restored on resume. */
-let pausedRest = 0;
+let pausedRest = 0,
+  pausedRested = 0;
 function pauseWorkout() {
   const v = workoutClock();
   if (!v || v.pausedAt) return;
   if (restUntil > Date.now()) {
     pausedRest = restUntil - Date.now();
-    setRest(0);
+    pausedRested = Date.now() - restFrom;
   }
+  setRest(0);
   writeClock({ ...v, pausedAt: Date.now() });
 }
-/** `restoreRest`: bring back a rest countdown cut by the pause (not when a new set has
+/** `bringRest`: bring back a rest countdown cut by the pause (not when a new set has
  * just started its own rest). */
-function resumeWorkout(restoreRest = true) {
+function resumeWorkout(bringRest = true) {
   const v = workoutClock();
   if (!v?.pausedAt) return;
   writeClock({
@@ -201,7 +227,8 @@ function resumeWorkout(restoreRest = true) {
     start: v.start,
     paused: (v.paused ?? 0) + Date.now() - v.pausedAt,
   });
-  if (pausedRest && restoreRest) setRest(Date.now() + pausedRest);
+  if (pausedRest && bringRest)
+    setRest(Date.now() + pausedRest, Date.now() - pausedRested);
   pausedRest = 0;
 }
 const elapsed = (ms) => {
@@ -248,6 +275,8 @@ const langName = (e) => (state.lang === "th" ? e.nameTh : e.name);
 /** Amounts with their unit in the player's language. */
 const kg = (x) => x + t(" kg", " กก.");
 const min = (x) => x + t(" min", " นาที");
+const num = (x) =>
+  Math.round(x).toLocaleString(state.lang === "th" ? "th-TH" : "en-GB");
 const secs = (x) => x + t(" s", " วิ");
 function el(tag, parent, text, cls) {
   const n = document.createElement(tag);
@@ -296,8 +325,10 @@ function onDate(key, d = date) {
   }
   return days.get(d) ?? [];
 }
-function go(v) {
+/** Open a page; `tab` picks one of its sections on the phone (see pageTabs). */
+function go(v, tab = 0) {
   page = v;
+  section = tab;
   previewDay = null;
   missPick = false;
   postponeOpen = false;
@@ -566,6 +597,51 @@ function asWindow(back, dismiss) {
     if (opener?.isConnected) opener.focus({ preventScroll: true });
   };
 }
+/** Put a block of the page (the part of it that stands directly in main) in a section. */
+function inSection(n, node) {
+  let block = node;
+  while (block && block.parentElement !== main) block = block.parentElement;
+  if (block) block.dataset.section = String(n);
+  return node;
+}
+/** The row of sections at the top of a long page. Blocks without a section belong to the
+ * first one, except those marked "all" (reminders, the finish button). */
+function pageTabs() {
+  const names = SECTIONS[page];
+  if (!names || focusMission || !state.profile) return;
+  const blocks = /** @type {HTMLElement[]} */ (
+    [...main.children].filter((e) => !e.matches(".page-head"))
+  );
+  const of = (e) => e.dataset.section ?? "0";
+  const used = names
+    .map((name, i) => ({ name, i }))
+    .filter(({ i }) => blocks.some((e) => of(e) === String(i)));
+  if (used.length < 2) return;
+  if (!used.some(({ i }) => i === section)) section = used[0].i;
+  const strip = document.createElement("div");
+  strip.className = "page-tabs";
+  strip.setAttribute("role", "tablist");
+  strip.setAttribute("aria-label", t(...titles[page]));
+  const show = (n) => {
+    section = n;
+    for (const b of /** @type {any} */ (strip.children))
+      b.setAttribute("aria-selected", String(b.dataset.at === String(n)));
+    for (const e of blocks)
+      e.classList.toggle("other-section", !["all", String(n)].includes(of(e)));
+  };
+  for (const { name, i } of used) {
+    const b = btn(strip, t(...name), () => {
+      show(i);
+      if (strip.getBoundingClientRect().top < 0)
+        strip.scrollIntoView({ block: "start" });
+    });
+    b.dataset.at = String(i);
+    b.setAttribute("role", "tab");
+  }
+  const first = blocks.find((e) => of(e) !== "all") ?? blocks[0];
+  first.before(strip);
+  show(section);
+}
 /** In-app SYSTEM window that asks before a quest is marked done.
  * SYSTEM confirmation window. With `safe`, the highlighted, focused button is the
  * one that keeps things as they are (`cancelLabel`), so a stray tap cannot confirm. */
@@ -830,6 +906,8 @@ const setText = (s) => t(...loadText(s.exercise, s.load)) + " × " + s.reps;
 /** A row for a logged entry with its delete button. */
 function entryRow(p, key, entry, text) {
   const line = row(p, text);
+  // A set with pain stops the day, so the way to undo a mistaken tick stays in sight.
+  if (key === "sets") inSection(entry.pain ? "all" : 3, line);
   line.classList.add("entry-row");
   btn(line, t("Delete", "ลบ"), () =>
     removeEntry(key, entry, text),
@@ -1202,9 +1280,6 @@ function render() {
   armBack();
 }
 function draw() {
-  clearInterval(ticker);
-  clearInterval(workoutTicker);
-  clearInterval(restTicker);
   document.documentElement.lang = state.lang;
   // Static labels in index.html follow the chosen language too.
   for (const [sel, attr, en, th] of [
@@ -1287,16 +1362,17 @@ function draw() {
     el("span", b, label);
     b.setAttribute("aria-label", t(...titles[key]));
     b.title = t(...titles[key]);
+    b.dataset.page = key;
     if (key === page) b.setAttribute("aria-current", "page");
   };
   for (const [k, pair] of Object.entries(titles)) links(nav, k, t(...pair));
-  for (const [k, en, th] of [
-    ["home", "Home", "หน้าหลัก"],
-    ["training", "Train", "ฝึก"],
-    ["food", "Food", "อาหาร"],
-    ["status", "Stats", "สถิติ"],
-  ])
-    links(by("dock"), k, t(en, th));
+  const short = {
+    home: ["Home", "หน้าหลัก"],
+    training: ["Train", "ฝึก"],
+    food: ["Food", "อาหาร"],
+    status: ["Stats", "สถิติ"],
+  };
+  for (const k of TABS) links(by("dock"), k, t(...short[k]));
   // More: every other module, in the menu sheet.
   const more = btn(by("dock"), "", () => {
     drawerOpen = !drawerOpen;
@@ -1307,7 +1383,7 @@ function draw() {
   el("span", more, t("More", "เพิ่มเติม"));
   more.setAttribute("aria-expanded", String(drawerOpen));
   more.setAttribute("aria-label", t("More modules", "โมดูลอื่น"));
-  if (!["home", "training", "food", "status"].includes(page))
+  if (!TABS.includes(page))
     more.setAttribute("aria-current", "page");
   const foot = by("sidebar-foot");
   foot.replaceChildren();
@@ -1326,9 +1402,11 @@ function draw() {
   const group = el("div", head);
   el("h1", group, t(...titles[page]));
   if (["home", "training"].includes(page) && !focusMission) {
+    const before = main.children.length;
     backupReminder();
     openSessionCard(main);
     missedQuestCard(main);
+    for (const e of [...main.children].slice(before)) inSection("all", e);
   }
   if (
     !state.profile &&
@@ -1360,6 +1438,7 @@ function draw() {
         main.insertBefore(trainingHistory(main), main.children[first] ?? null);
     },
   })[page]();
+  pageTabs();
 }
 function recovery() {
   const info = context().r,
@@ -1522,43 +1601,179 @@ function library() {
   muscle.onchange = gear.onchange = draw;
   draw();
 }
-let restUntil = 0,
-  restTicker;
-/** When the rest ends. Also kept on the device: phones drop web apps between sets, and
- * the countdown has to be there when the app is opened again. */
-const REST_KEY = "self-leveling-rest";
-function setRest(until) {
+let restFrom = 0,
+  restUntil = 0,
+  /** The end of this rest was already signalled. */
+  restRung = true;
+/** When the rest began and when it should end. Also kept on the device: phones drop web
+ * apps between sets, and the count has to be right when the app is opened again. Both are
+ * moments in time, so nothing has to run while the phone is locked. The rest keeps
+ * counting past its target until the next set, a skip or a pause ends it. */
+const REST_KEY = "self-leveling-rest",
+  REST_FROM_KEY = "self-leveling-rest-from";
+function setRest(until, from = Date.now()) {
   restUntil = until;
+  restFrom = until ? from : 0;
+  restRung = until <= Date.now();
   try {
-    if (until) localStorage.setItem(REST_KEY, String(until));
-    else localStorage.removeItem(REST_KEY);
+    if (until) {
+      localStorage.setItem(REST_KEY, String(until));
+      localStorage.setItem(REST_FROM_KEY, String(from));
+    } else {
+      localStorage.removeItem(REST_KEY);
+      localStorage.removeItem(REST_FROM_KEY);
+    }
   } catch {
     /* storage unavailable: the countdown lives in memory only */
   }
 }
-/** Counts the rest on whatever is on screen (rest card, preview, another page) and gives
- * the signal once when it ends. */
+/** Pick up a rest that was running when the app was closed. */
+function restoreRest() {
+  try {
+    const until = Number(localStorage.getItem(REST_KEY));
+    if (!until || Date.now() - until > 3600e3) return;
+    restUntil = until;
+    restFrom = Number(localStorage.getItem(REST_FROM_KEY)) || until;
+    restRung = until <= Date.now();
+  } catch {
+    /* no countdown to restore */
+  }
+}
+let barTicker;
+/** Workout and rest time on every page, above the bottom bar, until the workout is
+ * finished or paused. It also gives the signal once when the rest ends. */
 function watchRest() {
-  clearInterval(restTicker);
-  if (restUntil <= Date.now()) return;
-  const tick = () => {
-    const left = restUntil - Date.now();
-    if (left > 0) {
-      for (const out of document.querySelectorAll(".rest-left"))
-        out.textContent = elapsed(left);
-      return;
+  clearInterval(barTicker);
+  const bar = document.getElementById("timebar");
+  if (!bar) return;
+  bar.replaceChildren();
+  const claimed = onDate("quests").some((q) => q.kind === "training");
+  const clock = state.profile && !claimed ? workoutClock() : null;
+  const resting = () => restUntil > 0;
+  const shown = Boolean(state.profile && (clock || resting()));
+  bar.hidden = !shown;
+  document.body.classList.toggle("timing", shown);
+  if (!shown) return;
+  const paused = Boolean(clock?.pausedAt);
+  bar.classList.toggle("paused", paused);
+  const open = el("button", bar, undefined, "tb-main");
+  open.type = "button";
+  const total = el("span", open, undefined, "tb-cell");
+  if (clock) {
+    el(
+      "small",
+      total,
+      paused ? t("Paused", "หยุดอยู่") : t("Workout", "ฝึกมาแล้ว"),
+    );
+    el("b", total, "", "tb-total");
+  }
+  const rest = el("span", open, undefined, "tb-cell tb-rest");
+  const restLabel = el("small", rest, ""),
+    restTime = el("b", rest, "");
+  open.onclick = () => {
+    const back = uiContext().resume;
+    if (focusMission || !back)
+      document
+        .getElementById("workout-card")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    else back();
+  };
+  if (restUntil > Date.now() && !paused && lockTimer.on) {
+    const lock = btn(bar, "", () => lockTimer.start(restUntil - Date.now()));
+    lock.className = "tb-button tb-lock";
+    icon(lock, "phone");
+    lock.setAttribute(
+      "aria-label",
+      t("Count this rest on the Lock Screen", "นับพักรอบนี้บนหน้าล็อก"),
+    );
+  }
+  const hold = btn(bar, "", () => {
+    if (!clock) setRest(0);
+    else if (paused) resumeWorkout();
+    else if (onDate("sets").some((x) => !x.warmup)) pauseWorkout();
+    else {
+      // Started by mistake: there is nothing to keep.
+      setWorkoutStart(null);
+      setRest(0);
+      focusMission = false;
     }
-    clearInterval(restTicker);
-    setRest(0);
-    navigator.vibrate?.(200);
-    restBeep();
+    render();
+  });
+  hold.className = "tb-button";
+  icon(hold, !clock ? "close" : paused ? "play" : "pause");
+  hold.setAttribute(
+    "aria-label",
+    !clock
+      ? t("Stop the rest timer", "หยุดจับเวลาพัก")
+      : paused
+        ? t("Resume the workout clock", "เดินเวลาฝึกต่อ")
+        : t("Pause the workout clock", "หยุดเวลาฝึก"),
+  );
+  const line = el("i", bar, undefined, "tb-line");
+  const tick = () => {
+    const now = Date.now(),
+      left = restUntil - now;
+    const sum = total.querySelector("b");
+    if (sum) sum.textContent = elapsed(workoutMs());
+    rest.hidden = !resting() || paused;
+    line.hidden = rest.hidden;
+    bar.classList.toggle("over", resting() && left <= 0);
+    if (left <= 0) bar.querySelector(".tb-lock")?.remove();
+    if (rest.hidden) return;
+    restLabel.textContent =
+      left > 0
+        ? t("Resting · left ", "กำลังพัก · เหลือ ") + elapsed(left + 999)
+        : t("Rest is over · rested", "พักครบแล้ว · พักไป");
+    restTime.textContent = elapsed(now - restFrom);
+    line.style.setProperty(
+      "--done",
+      Math.min(1, (now - restFrom) / Math.max(1, restUntil - restFrom)).toFixed(3),
+    );
+    for (const out of document.querySelectorAll(".rest-left"))
+      out.textContent = elapsed(Math.max(0, left));
+    if (left > 0 || restRung) return;
+    restRung = true;
+    // Not when the end passed while the phone was locked: a late beep says nothing.
+    if (left > -3000) {
+      navigator.vibrate?.(200);
+      restBeep();
+    }
     // Only the card that was counting is redrawn; a preview or another page stays put.
     if (document.querySelector(".rest-phase")) render();
     else document.querySelector(".rest-note")?.remove();
   };
   tick();
-  restTicker = setInterval(tick, 250);
+  if (!paused) barTicker = setInterval(tick, 250);
 }
+/** iPhone only: web apps cannot put a timer on the Lock Screen, the phone's own Timer can.
+ * An optional button hands the rest to a shortcut the player makes once (Settings). */
+const LOCK_KEY = "self-leveling-lock-timer",
+  LOCK_SHORTCUT = "Self Leveling Rest";
+const lockTimer = {
+  get on() {
+    try {
+      return localStorage.getItem(LOCK_KEY) === "on";
+    } catch {
+      return false;
+    }
+  },
+  set(on) {
+    try {
+      localStorage.setItem(LOCK_KEY, on ? "on" : "off");
+    } catch {
+      /* storage unavailable: stays off */
+    }
+  },
+  url: (ms) =>
+    "shortcuts://run-shortcut?name=" +
+    encodeURIComponent(LOCK_SHORTCUT) +
+    "&input=text&text=" +
+    Math.max(1, Math.round(ms / 1000)),
+  start(ms) {
+    if (ms >= 1000) location.href = lockTimer.url(ms);
+  },
+};
+const onIPhone = () => /iPhone|iPod/.test(navigator.userAgent);
 /** Close today's training quest; an early finish earns half the reward. */
 async function finishWorkout(complete) {
   const reward = complete ? QUEST_XP.training : QUEST_XP.training / 2;
@@ -2062,7 +2277,7 @@ function showWeekly(start) {
   const h = el(
     "h2",
     win,
-    "⚔️ WEEK " +
+    "WEEK " +
       number +
       (w.deload ? " · LIGHT WEEK" : w.cleared ? " CLEARED" : " REPORT"),
     "week-title" + (w.cleared ? " cleared" : ""),
@@ -2127,7 +2342,7 @@ function showWeekly(start) {
     el(
       "p",
       win,
-      "👑 Boss lift: " +
+      "BOSS LIFT · " +
         nameOf(w.boss.id) +
         " " +
         lifted(w.boss) +
@@ -2437,13 +2652,13 @@ function focusWorkout(plan, active, finished) {
           done + 1 >= active.count &&
           plan.items.every((i) => i === active || finished(i) >= i.count);
         // The rest starts with the set; if the set cannot be saved, there is no rest.
-        const before = restUntil;
+        const before = [restUntil, restFrom];
         setRest(counts && !finishesPlan ? Date.now() + e.rest * 1000 : 0);
         focusView = null;
         try {
           await record("sets", { ...d, exercise: e.id });
         } catch (err) {
-          setRest(before);
+          setRest(before[0], before[1]);
           throw err;
         }
       },
@@ -2642,8 +2857,7 @@ function focusPreview(card, plan, item, finished) {
       " · RIR " +
       item.rir +
       " · " +
-      t("rest ", "พัก ") +
-      secs(e.rest),
+      restText(e.rest),
     "set-target",
   );
   msg(
@@ -2744,7 +2958,7 @@ function swapButton(parent, plan, item) {
     activeProject(state).ref,
   ).filter((x) => x.id !== item.id);
   if (!options.length) return;
-  const b = btn(parent, "⇄ " + t("Swap machine", "เปลี่ยนเครื่อง"), () =>
+  const b = btn(parent, t("Swap machine", "เปลี่ยนเครื่อง"), () =>
     swapPicker(plan, item, options),
   );
   b.classList.add("swap-btn");
@@ -2894,41 +3108,6 @@ function training() {
     "พลาดวันฝึกได้ 1 วันต่อสัปดาห์โดยสตรีคไม่ดับ วันพักและวันฟื้นตัวนับให้เอง",
   );
   const clock = workoutClock();
-  if (clock && !doneToday && plan.items.length) {
-    const line = el("div", b, undefined, "workout-clock-row");
-    const clockLine = el("p", line, "", "workout-clock");
-    clockLine.setAttribute("role", "timer");
-    if (clock.pausedAt) {
-      line.classList.add("paused");
-      clockLine.textContent =
-        t("Workout time", "เวลาฝึก") +
-        " " +
-        elapsed(workoutMs(clock)) +
-        t(" · paused", " · หยุดอยู่");
-      const go2 = btn(
-        line,
-        t("Resume", "เล่นต่อ"),
-        () => {
-          resumeWorkout();
-          render();
-        },
-        true,
-      );
-      icon(go2, "play");
-    } else {
-      const tick = () => {
-        clockLine.textContent =
-          t("Workout time", "เวลาฝึก") + " " + elapsed(workoutMs());
-      };
-      tick();
-      workoutTicker = setInterval(tick, 1000);
-      const hold = btn(line, t("Pause", "หยุดเวลา"), () => {
-        pauseWorkout();
-        render();
-      });
-      icon(hold, "pause");
-    }
-  }
   const project = activeProject(state);
   const focus = projectPrograms[project.ref]?.focus;
   const programLine = el("p", b, "", "muted program-line");
@@ -2964,7 +3143,7 @@ function training() {
     go("transformation"),
   );
   btn(programLinks, t("Edit weekly schedule", "แก้ตารางรายสัปดาห์"), () => {
-    go("settings");
+    go("settings", 1);
     document.getElementById("week-editor")?.scrollIntoView({ block: "start" });
   });
   btn(
@@ -3026,32 +3205,13 @@ function training() {
         (training ? " · " + t("View report", "ดูสรุป") : ""),
     );
   } else if (active) {
-    const worked = onDate("sets").some((x) => !x.warmup);
-    const toggleFocus = async () => {
-      if (
-        focusMission &&
-        !(await systemConfirm(
-          t("Leave focus mode?", "ออกจากโหมดฝึก?"),
-          worked
-            ? t(
-                "Logged sets are kept and the workout clock pauses. Tap Resume workout to come back.",
-                "เซตที่บันทึกแล้วยังอยู่ และเวลาฝึกจะหยุดไว้ กลับมาเล่นต่อได้ด้วยปุ่ม ฝึกต่อ",
-              )
-            : t(
-                "No sets logged yet, so the workout clock resets.",
-                "ยังไม่ได้บันทึกเซต นาฬิกาจะรีเซ็ต",
-              ),
-          t("Leave", "ออก"),
-          true,
-          t("Keep training", "เล่นต่อ"),
-        ))
-      )
-        return;
-      if (focusMission) {
-        if (worked) pauseWorkout();
-        else setWorkoutStart(null);
-      } else if (workoutStart()) resumeWorkout();
-      else setWorkoutStart(Date.now());
+    // Leaving keeps the clock running (the time bar shows it on every page and can pause
+    // it), so there is nothing to ask and nothing to lose.
+    const toggleFocus = () => {
+      if (!focusMission) {
+        if (workoutStart()) resumeWorkout();
+        else setWorkoutStart(Date.now());
+      }
       focusMission = !focusMission;
       focusView = null;
       render();
@@ -3107,8 +3267,10 @@ function training() {
   if (r.mode === "unknown")
     btn(b, t("Check in", "ประเมินวันนี้"), () => go("recovery"));
   weekPreview(main);
+  const planBlock = document.getElementById("week-preview");
+  if (planBlock) inSection(1, planBlock);
   if (plan.items.length) {
-    const d = el("details", main);
+    const d = inSection(2, el("details", main));
     el("summary", d, t("Adjust exercises", "เปลี่ยนท่าฝึก"));
     for (const item of plan.items) {
       const original = exercises.find((x) => x.id === item.base),
@@ -3129,6 +3291,7 @@ function training() {
     }
   }
   const sequence = el("div", main, undefined, "sequence");
+  if (plan.items.length) inSection(2, sequence);
   for (const item of plan.items) {
     if (focusMission && item !== active) continue;
     const e = exercises.find((x) => x.id === item.id),
@@ -3144,8 +3307,7 @@ function training() {
         " · " +
         item.rir +
         " RIR · " +
-        t("rest ", "พัก ") +
-        secs(e.rest),
+        restText(e.rest),
     );
     msg(p, state.lang === "th" ? e.executionTh : e.execution);
     const previous = state.sets
@@ -3204,8 +3366,11 @@ function training() {
     }
   }
   if (plan.items.length) {
-    const g = form(main, t("Log a set", "บันทึกเซต"), async (d) =>
-      (await loadLooksRight(d.exercise, d.load)) ? record("sets", d) : false,
+    const g = inSection(
+      3,
+      form(main, t("Log a set", "บันทึกเซต"), async (d) =>
+        (await loadLooksRight(d.exercise, d.load)) ? record("sets", d) : false,
+      ),
     );
     select(
       g,
@@ -3237,28 +3402,16 @@ function training() {
       ["warmup", "Warm-up set", "เซตวอร์มอัป"],
     ])
       input(g, k, t(en, th), "checkbox", k === "technique");
-    const clock = box(main, t("Rest timer", "จับเวลาพัก")),
-      v = n(clock, "seconds", "Seconds", "วินาที", timerDuration, 10, 600),
-      out = el("output", clock);
-    let waiting = timerEnd > Date.now();
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000));
-      out.textContent = " " + secs(left);
-      if (!waiting || left) return;
-      waiting = false;
-      navigator.vibrate?.(200);
-      restBeep();
-    };
-    btn(clock, t("Start timer", "เริ่มเวลา"), () => {
+    // Counts on the time bar, like the rest after a saved set.
+    const timer = inSection(3, box(main, t("Rest timer", "จับเวลาพัก"))),
+      v = n(timer, "seconds", "Seconds", "วินาที", timerDuration, 10, 600);
+    btn(timer, t("Start timer", "เริ่มเวลา"), () => {
       if (!v.reportValidity()) return;
       unlockAudio();
-      waiting = true;
       timerDuration = v.valueAsNumber;
-      timerEnd = Date.now() + timerDuration * 1000;
-      tick();
+      setRest(Date.now() + timerDuration * 1000);
+      watchRest();
     });
-    tick();
-    ticker = setInterval(tick, 500);
   }
   const logged = onDate("sets");
   for (const s of logged)
@@ -3326,6 +3479,7 @@ function training() {
       true,
     );
     finish.classList.add("finish-workout");
+    inSection("all", finish);
   } else if (!onDate("quests").length && !rest && clock && anyWork)
     endEarlyButton(main);
   if (onDate("quests").length) {
@@ -3583,7 +3737,7 @@ function food() {
   el(
     "p",
     b,
-    p.kcal +
+    num(p.kcal) +
       " kcal · " +
       t(
         "P " + targets.protein + " g · C " + targets.carbs + " g · F ",
@@ -3591,7 +3745,7 @@ function food() {
           targets.protein +
           " ก. · คาร์บ " +
           targets.carbs +
-          " ก. · ไขมัน ",
+          " ก. · ไข\u2060มัน ",
       ) +
       targets.fat +
       t(" g", " ก."),
@@ -3615,14 +3769,14 @@ function food() {
           " about " +
           Math.abs(pace.weekly) +
           " kg a week at " +
-          p.kcal +
+          num(p.kcal) +
           " kcal → " +
           p.target +
           " kg in about " +
           pace.weeks +
           " weeks",
         "ที่ " +
-          p.kcal +
+          num(p.kcal) +
           " kcal น้ำหนัก" +
           (pace.weekly < 0 ? "ลด" : "ขึ้น") +
           "ประมาณสัปดาห์ละ " +
@@ -3638,7 +3792,7 @@ function food() {
     b,
     t("Logged", "บันทึกแล้ว") +
       " " +
-      Math.round(sum.kcal) +
+      num(sum.kcal) +
       " kcal · " +
       t(
         Math.round(sum.protein) + " g P",
@@ -3657,13 +3811,11 @@ function food() {
     ["fat", "Fat (g)", "ไขมัน (ก.)", 500],
   ])
     n(g, k, en, th, "", 0, max);
+  const eaten = box(main, t("Today's meals", "มื้อวันนี้"));
   for (const m of onDate("meals"))
-    entryRow(
-      main,
-      "meals",
-      m,
-      m.name + " · " + Math.round(calories(m)) + " kcal",
-    );
+    entryRow(eaten, "meals", m, m.name + " · " + num(calories(m)) + " kcal");
+  if (!onDate("meals").length)
+    msg(eaten, t("Nothing logged yet today.", "วันนี้ยังไม่ได้บันทึกมื้อไหน"));
   const reason = calorieReview(state.measures, state.meals, p, date);
   const advice = {
     moreData: ["Need 14 daily weigh-ins.", "ต้องมีน้ำหนักรายวัน 14 วัน"],
@@ -3708,14 +3860,15 @@ function food() {
       "ทบทวนรอบเอวและการเปลี่ยนแปลงน้ำก่อนปรับอาหาร",
     ],
   };
-  row(main, t(...advice[reason]));
+  const check = box(main, t("Calorie check", "เช็กแคลอรี"));
+  el("p", check, t(...advice[reason]));
   msg(
-    main,
+    check,
     t("Estimated resting / daily expenditure", "ประมาณการพลังงานขณะพัก / ต่อวัน") +
       " " +
-      targets.rest +
+      num(targets.rest) +
       " / " +
-      targets.tdee +
+      num(targets.tdee) +
       " kcal",
   );
 }
@@ -3781,7 +3934,7 @@ function radar(p, axes) {
 function baselineForm() {
   const b = state.baseline;
   const fields = form(
-    main,
+    inSection(1, el("div", main)),
     t("Baseline test (self-reported)", "ค่าเริ่มต้น (ผู้เล่นกรอกเอง)"),
     (v) =>
       save((s) => {
@@ -3850,11 +4003,12 @@ function status() {
     player = xp(),
     hunter = hunterProfile(withBaseline(state, date), date, mass);
   const rank = hunter?.rank ?? "E";
+  const mean = weekMean(state.measures, date);
   const b = box(main, t("Player record", "บันทึกผู้เล่น"), true);
   el(
     "strong",
     b,
-    t("Rank ", "แรงก์ ") + rank + " · " + player.xp + " XP",
+    t("Rank ", "แรงก์ ") + rank + " · " + num(player.xp) + " XP",
     "metric",
   );
   msg(
@@ -3862,10 +4016,9 @@ function status() {
     kg(mass) +
       " / " +
       kg(state.profile.target) +
-      " · " +
-      t("7-day mean", "ค่าเฉลี่ย 7 วัน") +
-      " " +
-      kg(weekMean(state.measures, date)?.toFixed(1) ?? "—"),
+      (mean
+        ? " · " + t("7-day mean", "ค่าเฉลี่ย 7 วัน") + " " + kg(mean.toFixed(1))
+        : ""),
   );
   b.classList.add("status-banner");
   const dial = el("div", b, undefined, "rank-orbit");
@@ -3893,7 +4046,10 @@ function status() {
   const dossier = el("div", main, undefined, "dossier-columns");
   dossier.append(b);
   if (hunter) {
-    const hb = box(main, t("How your rank is calculated", "แรงก์คำนวณอย่างไร"));
+    const hb = inSection(
+      2,
+      box(main, t("How your rank is calculated", "แรงก์คำนวณอย่างไร")),
+    );
     const g = el("div", hb, undefined, "metric-strip");
     metric(
       g,
@@ -3941,6 +4097,13 @@ function status() {
       ),
     );
   }
+  // Weight is logged often, a starting 1RM once: the measurements come first.
+  const f = inSection(
+    1,
+    form(main, t("Body measurements", "บันทึกสัดส่วน"), (v) =>
+      record("measures", v, true),
+    ),
+  );
   baselineForm();
   const telemetry = box(dossier, t("Strength attributes", "คุณลักษณะความแข็งแรง"));
   strengthPanel(telemetry, {
@@ -3956,9 +4119,6 @@ function status() {
       "สี่แกนแรกใช้ค่าสูงสุดประมาณของเบนช์เพรส เคเบิลโรว์ เดดลิฟต์ และสควอต หารน้ำหนักตัว (เต็มสเกล 2 เท่า) ดึงข้อใช้จำนวนครั้ง เซตถ่วงน้ำหนักแปลงเป็นจำนวนครั้งเทียบเท่า (เต็มสเกล 20)",
     ),
   );
-  const f = form(main, t("Body measurements", "บันทึกสัดส่วน"), (v) =>
-    record("measures", v, true),
-  );
   const today = onDate("measures")[0] || {};
   n(f, "weight", "Weight (kg)", "น้ำหนัก (กก.)", today.weight, 30, 350);
   for (const [k, en, th] of [
@@ -3968,6 +4128,8 @@ function status() {
     ["shoulder", "Shoulders", "ไหล่"],
   ])
     n(f, k, en + " (cm)", th + " (ซม.)", today[k], 1, 300, true);
+  const trendBox = sessionTrend(uiContext(), main);
+  if (trendBox) inSection(2, trendBox);
   const panel = box(main, t("Strength radar", "เรดาร์ความแข็งแรง"));
   const pick = select(panel, "metric", t("Measure", "ตัวชี้วัด"), [
     ["load", t("Estimated max / body weight", "น้ำหนักสูงสุดประมาณ / น้ำหนักตัว")],
@@ -4020,7 +4182,10 @@ function status() {
       "สเกลใช้เปรียบเทียบส่วนตัว ประมาณน้ำหนักด้วย Epley สำหรับ 2–10 ครั้ง",
     ),
   );
-  const phase = box(main, t("Training phase", "ระยะการฝึก"));
+  const phase = inSection(
+    2,
+    box(main, t("Training phase", "ระยะการฝึก")),
+  );
   row(phase, t(...phaseNames[state.phase?.level ?? 0]));
   const review = phaseReview(state, date);
   const level = Math.min(state.phase?.level ?? 0, 4);
@@ -4096,16 +4261,26 @@ function status() {
   };
   msg(phase, t(...why[review]));
   if (review === "eligible")
-    btn(phase, t("Advance training phase", "เข้าสู่ระยะถัดไป"), () => {
+    btn(phase, t("Advance training phase", "เข้าสู่ระยะถัดไป"), async () => {
       if (
-        confirm(t("Advance to the next training phase?", "เข้าสู่ระยะถัดไปหรือไม่"))
+        await systemConfirm(
+          t("Move to the next training phase?", "เข้าสู่ระยะถัดไป?"),
+          t("Next: ", "ระยะถัดไป: ") +
+            t(...phaseNames[level + 1]) +
+            " · " +
+            does(level + 1),
+          t("Start next phase", "เริ่มระยะถัดไป"),
+        )
       )
         return save((s) => {
           if (phaseReview(s, date) === "eligible")
             s.phase = { level: (s.phase?.level ?? 0) + 1, since: date };
         });
     });
-  const characteristics = el("div", main, undefined, "dossier-columns");
+  const characteristics = inSection(
+    2,
+    el("div", main, undefined, "dossier-columns"),
+  );
   characteristics.append(panel);
   const phys = box(characteristics, t("Circumference radar", "เรดาร์เส้นรอบวง"));
   const metrics = ["shoulder", "chest", "arm", "waist"];
@@ -4143,9 +4318,12 @@ function status() {
       "แต่ละแกนเทียบกับการวัดครั้งแรก (100%) เส้นรอบวงรวมเนื้อเยื่อหลายชนิด",
     ),
   );
-  const v = box(
-    main,
-    t("Last seven days · weighted sets", "7 วันล่าสุด · เซตถ่วงน้ำหนัก"),
+  const v = inSection(
+    2,
+    box(
+      main,
+      t("Last seven days · weighted sets", "7 วันล่าสุด · เซตถ่วงน้ำหนัก"),
+    ),
   );
   const totals = volume(
     state.sets.filter((s) => s.date >= shiftDay(date, -6) && s.date <= date),
@@ -4161,7 +4339,7 @@ function status() {
   for (const m of [...state.measures]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 14))
-    row(main, dayLabel(m.date) + " · " + kg(m.weight));
+    inSection(1, row(main, dayLabel(m.date) + " · " + kg(m.weight)));
 }
 function science() {
   msg(
@@ -4174,7 +4352,9 @@ function science() {
   for (const r of shownStudies(references, seesUpperFocus(state))) {
     const d = el("details", main);
     const th = state.lang === "th" ? evidenceTh[r.id] : null;
-    el("summary", d, r.year + " · " + r.title);
+    const top = el("summary", d, undefined, "study");
+    el("small", top, String(r.year));
+    el("span", top, r.title);
     el("p", d, th ? th[0] : r.finding);
     msg(d, th ? th[1] : r.limitation);
     msg(
@@ -4194,11 +4374,14 @@ async function restoreBackup(fileObj) {
     if (fileObj.size > 60e6) throw Error("Backup too large");
     const s = validate(JSON.parse(await fileObj.text()));
     if (
-      confirm(
+      await systemConfirm(
+        t("Restore this backup?", "กู้คืนจากไฟล์นี้?"),
         t(
-          "Replace local records with this backup?",
-          "แทนที่ข้อมูลในเครื่องด้วยไฟล์นี้หรือไม่",
+          "It replaces every record on this device with the ones in the file.",
+          "ข้อมูลทั้งหมดในเครื่องนี้จะถูกแทนที่ด้วยข้อมูลในไฟล์",
         ),
+        t("Restore", "กู้คืน"),
+        true,
       )
     ) {
       skipOnboarding();
@@ -4365,7 +4548,6 @@ function historyItems(b) {
         el(
           "b",
           head,
-          "⚔️ " +
             t("Week of ", "สัปดาห์ ") +
             dayLabel(ws) +
             " · " +
@@ -5695,6 +5877,7 @@ function tapVersion() {
   const open = using || !state.upperFocusOpen;
   save((s) => {
     s.upperFocusOpen = open;
+    if (open) section = 1;
   })
     .then(() => {
       const shown = document.getElementById("upper-focus");
@@ -5918,15 +6101,20 @@ function settings() {
           r.kcal +
           " kcal · ตัวคูณ " +
           r.activity +
-          " สารอาหารคิดตามสไตล์ที่เลือก กด Save เพื่อบันทึก",
+          " สารอาหารคิดตามสไตล์ที่เลือก กดบันทึกเพื่อเก็บค่านี้",
       );
     },
   );
   if (state.profile) {
+    const before = main.children.length;
     if (seesUpperFocus(state)) upperFocusBox(main);
     weekEditor(main);
+    for (const e of [...main.children].slice(before)) inSection(1, e);
   }
-  const effect = box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ"));
+  const effect = inSection(
+    2,
+    box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ")),
+  );
   const sound = input(
     effect,
     "rest-sound",
@@ -5962,8 +6150,8 @@ function settings() {
     effect,
     "cardShadow",
     t(
-      "Shadow mode: show the player card portrait as a silhouette",
-      "โหมดเงา: แสดงรูปบนบัตรผู้เล่นเป็นเงา",
+      "Shadow mode: hide the character on Home and black out your own card picture",
+      "โหมดเงา: ซ่อนตัวละครในหน้าหลัก และทำรูปการ์ดที่คุณใส่เองเป็นเงา",
     ),
     "checkbox",
     state.cardShadow === true,
@@ -5980,7 +6168,57 @@ function settings() {
   );
   flip(bwToggle, "bwLifts");
   flip(shadowToggle, "cardShadow");
-  const weights = el("details", main);
+  if (onIPhone() || lockTimer.on) {
+    const lock = input(
+      effect,
+      "lock-timer",
+      t("Rest timer on the iPhone Lock Screen", "นับเวลาพักบนหน้าล็อก iPhone"),
+      "checkbox",
+      lockTimer.on,
+    );
+    const how = el("div", effect, undefined, "lock-how");
+    const explain = () => {
+      how.replaceChildren();
+      if (!lockTimer.on) return;
+      msg(
+        how,
+        t(
+          "A web app cannot draw on the Lock Screen, so the phone's own Timer counts the rest down. Make this shortcut once:",
+          "เว็บแอปขึ้นบนหน้าล็อกเองไม่ได้ จึงให้ตัวจับเวลาของ iPhone นับถอยหลังแทน สร้างคำสั่งลัดนี้ครั้งเดียว:",
+        ),
+      );
+      const steps = el("ol", how);
+      for (const [en, th] of [
+        [
+          "Open Shortcuts and tap +.",
+          "เปิดแอปคำสั่งลัด (Shortcuts) แล้วแตะ +",
+        ],
+        [
+          "Add the Clock action Start Timer. Set the number to Shortcut Input and the unit to seconds.",
+          "เพิ่มคำสั่ง Start Timer ของแอปนาฬิกา ตั้งตัวเลขเป็น Shortcut Input และหน่วยเป็นวินาที",
+        ],
+        [
+          "Name it exactly: " + LOCK_SHORTCUT,
+          "ตั้งชื่อให้ตรงตัว: " + LOCK_SHORTCUT,
+        ],
+      ])
+        el("li", steps, t(en, th));
+      msg(
+        how,
+        t(
+          "A phone button then appears on the time bar while you rest. It opens Shortcuts, so come back to the app yourself.",
+          "จากนั้นปุ่มรูปโทรศัพท์จะขึ้นที่แถบเวลาตอนพัก กดแล้วเครื่องจะเปิดแอปคำสั่งลัด ต้องกลับเข้าแอปเอง",
+        ),
+      );
+    };
+    lock.onchange = () => {
+      lockTimer.set(lock.checked);
+      explain();
+      watchRest();
+    };
+    explain();
+  }
+  const weights = inSection(2, el("details", main));
   el(
     "summary",
     weights,
@@ -6007,7 +6245,7 @@ function settings() {
   }
   pick.onchange = editWeights;
   editWeights();
-  const data = box(main, t("Local data", "ข้อมูลในเครื่อง"));
+  const data = inSection(2, box(main, t("Local data", "ข้อมูลในเครื่อง")));
   btn(data, t("Export backup", "ส่งออกข้อมูล"), exportBackup);
   msg(
     data,
@@ -6027,11 +6265,14 @@ function settings() {
   file.onchange = () => file.files.length && restoreBackup(file.files[0]);
   btn(data, t("Erase device data", "ล้างข้อมูลเครื่อง"), async () => {
     if (
-      confirm(
+      await systemConfirm(
+        t("Erase everything on this device?", "ล้างข้อมูลทั้งหมดในเครื่องนี้?"),
         t(
-          "Erase all SELF LEVELING data on this device?",
-          "ล้างข้อมูล SELF LEVELING ทั้งหมดบนเครื่องนี้หรือไม่",
+          "Your profile, workouts, meals and measurements are deleted. Export a backup first if you may want them back.",
+          "โปรไฟล์ การฝึก อาหาร และสัดส่วนจะถูกลบทั้งหมด ถ้าอาจอยากได้คืน ให้ส่งออกข้อมูลก่อน",
         ),
+        t("Erase", "ล้างข้อมูล"),
+        true,
       )
     ) {
       await transact(() => ({ ...fresh(), lang: state.lang }));
@@ -6130,12 +6371,7 @@ function pickUpWorkout() {
   if (!context().plan.items.length) return;
   page = "training";
   focusMission = true;
-  try {
-    const until = Number(localStorage.getItem(REST_KEY));
-    if (until > Date.now()) restUntil = until;
-  } catch {
-    /* no countdown to restore */
-  }
+  restoreRest();
 }
 /** The records did not open. They are probably still on the phone, so say that, and never
  * show the registration screens on top of them. */
@@ -6204,6 +6440,27 @@ function busy() {
     Boolean(document.getElementById("onboard"))
   );
 }
+watchSwipe({
+  main,
+  dock: document.getElementById("dock"),
+  page: () => page,
+  // Focus mode swipes between exercises (focusStrip), and a window on top is not the page.
+  allowed: () =>
+    Boolean(state.profile) &&
+    !focusMission &&
+    !drawerOpen &&
+    !openWindows.length &&
+    !document.getElementById("onboard") &&
+    !document.getElementById("boot-failed"),
+  unsaved: () => typedFields().length > 0,
+  warn: () => {
+    notice.textContent = t(
+      "You have typed something that is not saved. Save it first, or use the bar below to leave.",
+      "มีช่องที่พิมพ์ไว้แต่ยังไม่บันทึก บันทึกก่อน หรือกดเมนูล่างถ้าจะออกเลย",
+    );
+  },
+  go,
+});
 let swReg = null;
 let updateReady = false;
 // iPhone home-screen apps resume instead of relaunching, so check for a new

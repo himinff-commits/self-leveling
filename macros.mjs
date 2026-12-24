@@ -232,11 +232,11 @@ export function macroPicker(parent, o) {
     const sum = e[0] + e[1] + e[2] || 1;
     for (const [i, s] of segs.entries())
       s.style.width = ((e[i] / sum) * 100).toFixed(1) + "%";
-    pG.textContent = split.protein + " g";
+    pG.textContent = split.protein + t(" g", " ก.");
     pSub.textContent = perKg(protein) + " g/kg";
-    cG.textContent = split.carbs + " g";
+    cG.textContent = split.carbs + t(" g", " ก.");
     cSub.textContent = (split.carbs / kg()).toFixed(1) + " g/kg";
-    fG.textContent = split.fat + " g";
+    fG.textContent = split.fat + t(" g", " ก.");
     fSub.textContent = Math.round((split.fat * 900) / kcal) + " %";
     sP.r.value = String(protein);
     sP.out.textContent = perKg(protein);

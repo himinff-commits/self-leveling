@@ -27,16 +27,9 @@ import {
   isTrainingMode,
   QUEST_XP,
 } from "./engine.mjs";
-import { hunterProfile, PORTRAITS, BUILDS } from "./rank.mjs";
-import { exercises, loadText } from "./exercises.mjs";
-const SHADOW_ART = [
-  "toji-license",
-  "jinwoo-license",
-  "baki-license",
-  "wayne-license",
-  "player-female",
-  "player",
-];
+import { hunterProfile } from "./rank.mjs";
+import { exercises, loadText, muscleLabel } from "./exercises.mjs";
+import { inkFigure, trainedMuscles } from "./ink.mjs";
 /** Where each portrait's eyes sit (background-position), for the Home project strip. */
 const EYES = {
   toji: "21% 23%",
@@ -110,6 +103,38 @@ function sameSession(c, plan) {
     if (out.length === 8) break;
   }
   return out.reverse();
+}
+/** The same volume trend as on the Today card, for the Analysis section of Player status:
+ * on a phone Home keeps only today's session and today's list. */
+export function sessionTrend(c, parent) {
+  const { t, state, context, days } = c;
+  if (!state.profile) return null;
+  const { plan } = context();
+  if (["rest", "recovery"].includes(plan.day)) return null;
+  const history = sameSession(c, plan);
+  if (history.length < 2) return null;
+  const b = node(parent, "section", "", "panel trend-panel");
+  node(
+    b,
+    "h2",
+    t("Volume trend · ", "ปริมาณฝึก · ") + t(...days[plan.day]),
+  );
+  volumeChart(b, history, t, state.lang === "th");
+  node(
+    b,
+    "p",
+    fmt(history[0][1], state.lang === "th") +
+      " → " +
+      fmt(history.at(-1)[1], state.lang === "th") +
+      t(" kg", " กก.") +
+      " · " +
+      t(
+        history.length + " sessions",
+        history.length + " ครั้งล่าสุด",
+      ),
+    "muted",
+  );
+  return b;
 }
 /** Silver line chart for the Today card (Abyss card): gridlines, area wash, points. */
 function volumeChart(p, points, t, th) {
@@ -380,6 +405,8 @@ export function command(c) {
     icon(cta, "arrow");
     cta.append(cta.firstElementChild);
   }
+  // Today's list stands right under today's session; the rings follow.
+  const quests = node(left, "section", "", "quest-window");
   // Daily overview: readiness, energy and protein for the viewed day.
   const total = totals(date);
   const target = p ? nutrition(p, c.currentWeight()) : null;
@@ -412,7 +439,6 @@ export function command(c) {
     target ? total.protein / target.protein : 0,
     () => go(p ? "food" : "settings"),
   );
-  const quests = node(left, "section", "", "quest-window");
   heading(quests, t("Daily quests", "ภารกิจประจำวัน"), "target");
   // The reward shown is the one today's mission gives: 150 for a workout, 100 for rest.
   const mission = onDate("quests")[0];
@@ -450,7 +476,14 @@ export function command(c) {
     ],
   ];
   for (const [name, points, done, route] of items) {
-    const b = action(quests, "", () => go(p ? route : "settings"), "quest-row");
+    // The measurements are logged in the second section of Player status.
+    const b = action(
+      quests,
+      "",
+      () => (p ? go(route, route === "status" ? 1 : 0) : go("settings")),
+      "quest-row",
+    );
+    b.classList.toggle("done", Boolean(done));
     node(b, "span", done ? "✓" : "", "quest-check");
     node(b, "span", name);
     node(b, "small", "+" + points + " XP");
@@ -577,48 +610,64 @@ export function statusHero(c, parent) {
   node(level, "b", String(player.level).padStart(2, "0"));
   if (p) node(level, "small", c.dedicationText(true), "dedication");
   const ex = node(id, "div", "", "xp-line");
-  node(ex, "span", player.xp + " XP");
-  node(ex, "small", " / " + player.level * 300 + " XP");
+  node(ex, "span", player.xp.toLocaleString("en-US") + " XP");
+  node(ex, "small", " / " + (player.level * 300).toLocaleString("en-US") + " XP");
   meter(id, player.xp % 300, 300);
   const hunter = p
     ? hunterProfile(withBaseline(state, date), date, weight)
     : null;
   const card = node(hero, "div", "", "player-card");
   const art = node(card, "div", "", "card-art");
-  // Female players get the female player art; the preset references are all male characters.
-  const female = p?.sex === "female";
-  const hasPortrait =
-    !female && ["toji", "jinwoo", "baki", "wayne"].includes(project.ref);
-  const portrait =
-    project.image ||
-    (female
-      ? "art/player-female.webp"
-      : hasPortrait
-        ? "art/" + project.ref + "-license.webp"
-        : PORTRAITS[hunter?.build ?? "average"]);
-  art.style.backgroundImage = 'url("' + portrait + '")';
-  if (hasPortrait || project.image) art.classList.add("reference-license");
-  else if (hunter) art.dataset.build = t(...BUILDS[hunter.build]);
-  // Shadow mode: show the portrait as a silhouette when others might see the screen.
-  if (state.cardShadow) {
-    card.classList.add("shadow-mode");
-    // Prebuilt silhouettes keep the scene and black out only the character.
-    const shadowArt = SHADOW_ART.find((a) => portrait.endsWith(a + ".webp"));
-    if (shadowArt) {
-      art.style.backgroundImage = 'url("art/' + shadowArt + '-shadow.webp")';
-      art.classList.add("silhouette");
-    }
+  if (project.image) {
+    // A picture the player chose stays. Shadow mode blacks it out for other eyes.
+    art.classList.add("reference-license");
+    art.style.backgroundImage = 'url("' + project.image + '")';
+    card.classList.toggle("shadow-mode", Boolean(state.cardShadow));
+    const shade = action(
+      card,
+      state.cardShadow ? t("Show art", "โชว์รูป") : t("Shadow", "โหมดเงา"),
+      () =>
+        save((s) => {
+          s.cardShadow = !s.cardShadow;
+        }),
+      "shadow-toggle",
+    );
+    shade.setAttribute("aria-pressed", String(Boolean(state.cardShadow)));
+  } else {
+    art.classList.add("ink-card");
+    const { top, next } = trainedMuscles(
+      state.sets,
+      exercises.map((e) => ({
+        ...e,
+        weights: { ...e.weights, ...state.weights?.[e.id] },
+      })),
+      date,
+    );
+    const names = top.map((k) => t(...muscleLabel(k))).join(" · ");
+    const line = node(art, "p", "", "ink-names");
+    if (top.length)
+      line.append(t("Most trained in 7 days ", "ฝึกหนักสุดใน 7 วัน "));
+    else
+      line.append(
+        t(
+          "No sets in 7 days. Log one and the muscle lights up.",
+          "ยังไม่มีเซตใน 7 วัน จดเซตแล้วกล้ามจะสว่างขึ้น",
+        ),
+      );
+    if (top.length) node(line, "b", names);
+    for (const view of /** @type {const} */ (["front", "back"]))
+      inkFigure(art, {
+        sex: p?.sex,
+        view,
+        top,
+        next,
+        label:
+          (view === "front"
+            ? t("Muscles from the front", "กล้ามเนื้อด้านหน้า")
+            : t("Muscles from the back", "กล้ามเนื้อด้านหลัง")) +
+          (names ? ": " + names : ""),
+      });
   }
-  const shade = action(
-    card,
-    state.cardShadow ? t("Show art", "โชว์รูป") : t("Shadow", "โหมดเงา"),
-    () =>
-      save((s) => {
-        s.cardShadow = !s.cardShadow;
-      }),
-    "shadow-toggle",
-  );
-  shade.setAttribute("aria-pressed", String(Boolean(state.cardShadow)));
   const cardInfo = node(card, "div", "", "card-info");
   const cardText = node(cardInfo, "div");
   node(cardText, "small", t("Player license", "บัตรผู้เล่น"));
@@ -626,7 +675,11 @@ export function statusHero(c, parent) {
   node(
     cardText,
     "span",
-    "LV." + String(player.level).padStart(2, "0") + " · " + player.xp + " XP",
+    "LV." +
+      String(player.level).padStart(2, "0") +
+      " · " +
+      player.xp.toLocaleString("en-US") +
+      " XP",
   );
   crystalCrest(cardInfo, hunter?.rank ?? "E");
   const statsBox = node(grid, "div", "", "status-stats");
