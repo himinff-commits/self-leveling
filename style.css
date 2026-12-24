@@ -5312,3 +5312,9 @@ html[lang="th"]
   margin: 0.4rem 0;
   line-height: 1.6;
 }
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 0.6rem;
+}

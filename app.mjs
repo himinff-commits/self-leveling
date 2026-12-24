@@ -333,6 +333,10 @@ function weekOfDate(s, d) {
 /** The training phase in force on a day: before the current phase started, the one below. */
 const phaseOn = (s, d) =>
   Math.max(0, (s.phase?.level || 0) - (d < (s.phase?.since ?? "") ? 1 : 0));
+/** The upper-body plan is chosen. The week it starts in still holds the old days, so the
+ * chosen week counts as well as the one shown. */
+const onUpperPlan = (s, week) =>
+  isUpperFocus(week) || isUpperFocus(s.profile?.week);
 function standingSwaps(s, d) {
   const day = weekOfDate(s, d)[(new Date(d + "T12:00:00").getDay() + 6) % 7];
   return {
@@ -2932,7 +2936,7 @@ function training() {
     project.name +
     " · " +
     // Full-body weeks (1–3 gym days) are the same for every project.
-    (isUpperFocus(weekOfDate(state, date))
+    (onUpperPlan(state, weekOfDate(state, date))
       ? thirdSetOn(state, date)
         ? t(
             "V-taper and arms · 3 hard sets",
@@ -5204,7 +5208,7 @@ function weekPreview(parent) {
   };
   const b = box(parent, t("This week", "แผนสัปดาห์นี้"));
   b.id = "week-preview";
-  if (isUpperFocus(week)) whyPlan(b, Boolean(state.upperFocus?.three));
+  if (onUpperPlan(state, week)) whyPlan(b, Boolean(state.upperFocus?.three));
   const strip = el("div", b, undefined, "week-strip");
   strip.setAttribute("role", "tablist");
   for (const [i, mode] of week.entries()) {
@@ -5667,8 +5671,9 @@ function upperFocusBox(parent) {
       setVersion(s, three);
     });
   };
-  btn(b, t("Use most growth", "ใช้แบบเน้นโตสุด"), () => start(true), true);
-  btn(b, t("Use 2 sets", "ใช้แบบ 2 เซต"), () => start(false));
+  const pick = el("div", b, undefined, "plan-actions");
+  btn(pick, t("Use most growth", "ใช้แบบเน้นโตสุด"), () => start(true), true);
+  btn(pick, t("Use 2 sets", "ใช้แบบ 2 เซต"), () => start(false));
 }
 function settings() {
   const p = state.profile || defaults;
