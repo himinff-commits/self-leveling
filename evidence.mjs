@@ -269,6 +269,222 @@ export const references = [
     rules: [],
   },
   {
+    id: "baz-valle-2022",
+    doi: "10.2478/hukin-2022-0017",
+    url: "https://doi.org/10.2478/hukin-2022-0017",
+    title:
+      "A Systematic Review of The Effects of Different Resistance Training Volumes on Muscle Hypertrophy",
+    year: 2022,
+    authors: "Baz-Valle E et al.",
+    studyDesign: "Systematic review and meta-analysis",
+    population: "Resistance-trained men aged 18–35 in seven randomised trials.",
+    finding:
+      "The authors suggest 12–20 weekly sets per muscle. Going above 20 did not help the quadriceps or biceps but favored the triceps.",
+    limitation: "Seven small trials in young trained men, six of them pooled.",
+    confidence: "Moderate",
+    applicability: "Lower bound for weekly sets in the upper-body plan.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "remmert-2025",
+    doi: "10.51224/SRXIV.537",
+    url: "https://doi.org/10.51224/SRXIV.537",
+    title:
+      "Is There Too Much of a Good Thing? Meta-Regressions of the Effect of Per-Session Volume on Hypertrophy and Strength",
+    year: 2025,
+    authors: "Remmert JF, Pelland JC, Robinson ZP, Hinson SR, Zourdos MC",
+    studyDesign: "Meta-regressions",
+    population:
+      "1,032 participants in 35 training studies (muscle size model).",
+    finding:
+      "Growth rose with sets per session, with diminishing returns. Past about 11 half-counted sets for a muscle in one session, extra growth was not clearly detectable.",
+    limitation:
+      "A preprint, not yet peer reviewed. Few studies used very high session volumes, and sets per week were not modelled separately.",
+    confidence: "Limited",
+    applicability:
+      "Ceiling for one muscle in one session of the upper-body plan.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "heaselgrave-2019",
+    doi: "10.1123/ijspp.2018-0427",
+    url: "https://doi.org/10.1123/ijspp.2018-0427",
+    title:
+      "Dose-Response Relationship of Weekly Resistance-Training Volume and Frequency on Muscular Adaptations in Trained Men",
+    year: 2019,
+    authors: "Heaselgrave SR et al.",
+    studyDesign: "Randomised controlled trial",
+    population: "49 resistance-trained men, 6 weeks.",
+    finding:
+      "Biceps thickness grew with 9, 18 and 27 weekly biceps sets, without a clear difference between the groups.",
+    limitation:
+      "Six weeks, biceps only. Effect sizes leaned towards the middle and high groups. Only the abstract was read.",
+    confidence: "Limited",
+    applicability: "Why biceps get fewer sets than the other target muscles.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "brigatto-2022",
+    doi: "10.1519/JSC.0000000000003413",
+    url: "https://doi.org/10.1519/JSC.0000000000003413",
+    title:
+      "High Resistance-Training Volume Enhances Muscle Thickness in Resistance-Trained Men",
+    year: 2022,
+    authors: "Brigatto FA et al.",
+    studyDesign: "Randomised controlled trial",
+    population: "27 resistance-trained men, 8 weeks.",
+    finding:
+      "All of 16, 24 and 32 weekly sets per muscle grew the biceps, triceps and thighs. Triceps and thighs grew more with 32 than with 16.",
+    limitation: "Nine men per group. Only the abstract was read.",
+    confidence: "Limited",
+    applicability: "Why triceps keep the third set on every day.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "enes-2024",
+    doi: "10.1249/MSS.0000000000003317",
+    url: "https://doi.org/10.1249/MSS.0000000000003317",
+    title:
+      "Effects of Different Weekly Set Progressions on Muscular Adaptations in Trained Males: Is There a Dose-Response Effect?",
+    year: 2024,
+    authors: "Enes A et al.",
+    studyDesign: "Randomised controlled trial",
+    population: "31 resistance-trained men, 12 weeks of leg training.",
+    finding:
+      "Adding four or six weekly sets every two weeks did not grow the thighs clearly more than a constant number of sets.",
+    limitation: "Small groups, legs only. Only the abstract was read.",
+    confidence: "Limited",
+    applicability:
+      "The two-week start at two sets is a judgment, not a tested ramp.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "schoenfeld-2019",
+    doi: "10.1249/MSS.0000000000001764",
+    url: "https://doi.org/10.1249/MSS.0000000000001764",
+    title:
+      "Resistance Training Volume Enhances Muscle Hypertrophy but Not Strength in Trained Men",
+    year: 2019,
+    authors: "Schoenfeld BJ et al.",
+    studyDesign: "Randomised controlled trial",
+    population: "34 resistance-trained men over eight weeks.",
+    finding:
+      "Five sets per exercise grew the biceps and thighs more than one set. Strength gains were similar with one, three or five sets.",
+    limitation:
+      "Small groups, only multi-joint upper-body lifts, and two sets per exercise were not tested.",
+    confidence: "Moderate",
+    applicability: "Shows what a low set count may give up in muscle size.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "schoenfeld-2021",
+    doi: "10.3390/sports9020032",
+    url: "https://doi.org/10.3390/sports9020032",
+    title:
+      "Loading Recommendations for Muscle Strength, Hypertrophy, and Local Endurance: A Re-Examination of the Repetition Continuum",
+    year: 2021,
+    authors: "Schoenfeld BJ, Grgic J, Van Every DW, Plotkin DL",
+    studyDesign: "Narrative review",
+    population:
+      "Studies of adults training with light, moderate and heavy loads.",
+    finding:
+      "Muscle growth is similar across a wide range of loads when effort is high; heavy loads are best for strength.",
+    limitation:
+      "Light loads need sets close to failure, and very light loads (below about 30 % 1RM) seem to work less well.",
+    confidence: "Moderate",
+    applicability: "Supports the wide rep ranges used for small lifts.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "larsen-2025",
+    doi: "10.3389/fphys.2025.1611468",
+    url: "https://doi.org/10.3389/fphys.2025.1611468",
+    title:
+      "Dumbbell versus cable lateral raises for lateral deltoid hypertrophy: an experimental study",
+    year: 2025,
+    authors: "Larsen S et al.",
+    studyDesign: "Randomised within-participant trial",
+    population: "24 resistance-trained men and women over eight weeks.",
+    finding:
+      "Side delts grew 3.3–4.6 % with ten sets a week, the same with dumbbells and cables.",
+    limitation: "One study of eight weeks; sets were taken to failure.",
+    confidence: "Moderate",
+    applicability: "Either lateral raise can be used.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "attarieh-2025",
+    doi: "10.1002/ejsc.12279",
+    url: "https://doi.org/10.1002/ejsc.12279",
+    title:
+      "Comparison Between Shoulder Flexed and Extended Positions in Elbow Flexion Resistance Training on Regional Hypertrophy and Maximum Strength: Preacher versus Bayesian Cable Curls",
+    year: 2025,
+    authors: "Attarieh P et al.",
+    studyDesign: "Randomised within-participant trial",
+    population: "15 young men over ten weeks.",
+    finding:
+      "Curls with the upper arm in front of or behind the body gave similar biceps growth and strength.",
+    limitation: "Fifteen participants and cable curls only.",
+    confidence: "Limited",
+    applicability: "Curl variations are interchangeable.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "spiering-2021",
+    doi: "10.1519/JSC.0000000000003964",
+    url: "https://doi.org/10.1519/JSC.0000000000003964",
+    title:
+      "Maintaining Physical Performance: The Minimal Dose of Exercise Needed to Preserve Endurance and Strength Over Time",
+    year: 2021,
+    authors: "Spiering BA, Mujika I, Sharp MA, Foulis SA",
+    studyDesign: "Narrative review",
+    population: "Studies that reduced training after a training period.",
+    finding:
+      "Younger adults kept strength and muscle size for up to 32 weeks with one session a week and one set per exercise at the same load.",
+    limitation:
+      "Few studies; older adults seem to need more, and keeping size is not the same as growing.",
+    confidence: "Moderate",
+    applicability: "Basis for the short leg day.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "halonen-2024",
+    doi: "10.1111/sms.14739",
+    url: "https://doi.org/10.1111/sms.14739",
+    title:
+      "Does Taking a Break Matter—Adaptations in Muscle Strength and Size Between Continuous and Periodic Resistance Training",
+    year: 2024,
+    authors: "Halonen EJ et al.",
+    studyDesign: "Randomised controlled trial",
+    population: "42 previously untrained adults.",
+    finding:
+      "Strength and size lost in a ten-week break came back quickly in the first five weeks of the same programme.",
+    limitation:
+      "Beginners, two whole-body sessions a week; joints and tendons were not measured.",
+    confidence: "Moderate",
+    applicability:
+      "Context for returning lifters; does not test skipping an easier phase.",
+    rules: ["training.upperfocus"],
+  },
+  {
+    id: "ramirez-campillo-2022",
+    doi: "10.5114/hm.2022.110373",
+    url: "https://doi.org/10.5114/hm.2022.110373",
+    title:
+      "A proposed model to test the hypothesis of exercise-induced localized fat reduction (spot reduction), including a systematic review with meta-analysis",
+    year: 2022,
+    authors: "Ramirez-Campillo R et al.",
+    studyDesign: "Systematic review and meta-analysis",
+    population: "1,158 people in 13 studies.",
+    finding:
+      "Training one body part did not reduce the fat over it more than the untrained side.",
+    limitation: "Programs and fat measurements varied between studies.",
+    confidence: "Moderate",
+    applicability:
+      "Ab lifts are kept for the muscles, not to shrink the waist.",
+    rules: ["training.upperfocus"],
+  },
+  {
     id: "morton-2018",
     doi: "10.1136/bjsports-2017-097608",
     url: "https://doi.org/10.1136/bjsports-2017-097608",

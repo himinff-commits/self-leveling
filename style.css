@@ -5277,3 +5277,38 @@ html[lang="th"]
   color: var(--dim);
   font-size: 13px;
 }
+/* Reasons behind the upper-body plan. */
+.plan-why ul {
+  margin: 0.4rem 0 1rem;
+  padding-left: 1.1rem;
+}
+.plan-why li {
+  margin: 0.45rem 0;
+  line-height: 1.6;
+}
+.plan-why table {
+  width: 100%;
+  margin: 0.4rem 0 0.6rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.plan-why th,
+.plan-why td {
+  padding: 0.35rem 0.3rem;
+  border-bottom: 1px solid #ffffff1f;
+  text-align: right;
+}
+.plan-why th:first-child {
+  text-align: left;
+}
+.plan-why tbody th {
+  font-weight: 500;
+}
+.plan-versions {
+  margin: 0.6rem 0;
+  padding-left: 1.1rem;
+}
+.plan-versions li {
+  margin: 0.4rem 0;
+  line-height: 1.6;
+}

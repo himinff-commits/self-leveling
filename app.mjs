@@ -25,6 +25,11 @@ import {
   schedule,
   trainingDays,
   weekFor,
+  upperFocusWeek,
+  isUpperFocus,
+  thirdSetOn,
+  weekVolume,
+  RAMP_DAYS,
   deloadActive,
   deloadSignal,
   itemSetIds,
@@ -83,6 +88,7 @@ import {
 } from "./rank.mjs";
 import { references } from "./evidence.mjs";
 import { evidenceTh, designTh, confidenceTh } from "./evidence-th.mjs";
+import { planWhy } from "./plan-why.mjs";
 import {
   fresh,
   isMemoryOnly,
@@ -216,6 +222,9 @@ const days = {
   fullB: ["Full body B", "ทั้งตัว B"],
   fullC: ["Full body C", "ทั้งตัว C"],
   focus: ["Focus day", "วันเน้นเป้าหมาย"],
+  upperPush: ["Upper A · push", "ช่วงบน A · ดัน"],
+  upperPull: ["Upper B · pull", "ช่วงบน B · ดึง"],
+  legsShort: ["Short legs + arms", "ขาสั้น + แขน"],
   recovery: ["Active recovery", "ฟื้นตัวเบา ๆ"],
   rest: ["Rest", "พัก"],
 };
@@ -307,9 +316,10 @@ function context() {
     exercises,
     weekOfDate(state, date),
     standingSwaps(state, date),
-    state.phase?.level || 0,
+    phaseOn(state, date),
     activeProject(state).ref,
     deloadActive(state.deload, date),
+    thirdSetOn(state, date),
   );
   return { r, plan };
 }
@@ -320,6 +330,9 @@ function context() {
 function weekOfDate(s, d) {
   return s.weekShifts?.[weekStart(d)] ?? s.profile?.week ?? schedule;
 }
+/** The training phase in force on a day: before the current phase started, the one below. */
+const phaseOn = (s, d) =>
+  Math.max(0, (s.phase?.level || 0) - (d < (s.phase?.since ?? "") ? 1 : 0));
 function standingSwaps(s, d) {
   const day = weekOfDate(s, d)[(new Date(d + "T12:00:00").getDay() + 6) % 7];
   return {
@@ -753,9 +766,10 @@ function record(key, data, unique = false) {
           exercises,
           weekOfDate(s, date),
           standingSwaps(s, date),
-          s.phase?.level || 0,
+          phaseOn(s, date),
           activeProject(s).ref,
           deloadActive(s.deload, date),
+          thirdSetOn(s, date),
         ),
       });
     }
@@ -1639,13 +1653,10 @@ function planFor(d) {
       exercises,
       weekOfDate(state, d),
       standingSwaps(state, d),
-      // Before the current phase started, the one below it was in force.
-      Math.max(
-        0,
-        (state.phase?.level || 0) - (d < (state.phase?.since ?? "") ? 1 : 0),
-      ),
+      phaseOn(state, d),
       activeProject(state).ref,
       deloadActive(state.deload, d),
+      thirdSetOn(state, d),
     );
   const work = onDate("sets", d).filter(realSet);
   if (!plan.items.length && work.length) {
@@ -2921,17 +2932,27 @@ function training() {
     project.name +
     " · " +
     // Full-body weeks (1–3 gym days) are the same for every project.
-    (weekOfDate(state, date).some((m) => m.startsWith("full"))
-      ? t(
-          "Full body. The project's focus starts at 4 gym days a week",
-          "ฝึกทั้งตัว จุดเน้นของโปรเจกต์เริ่มเมื่อเข้ายิม 4 วันขึ้นไป",
-        )
-      : focus
+    (isUpperFocus(weekOfDate(state, date))
+      ? thirdSetOn(state, date)
         ? t(
-            focus[0] + ", " + focus[1] + " first",
-            "เน้น" + focus[2] + " " + focus[3] + "ก่อน",
+            "V-taper and arms · 3 hard sets",
+            "เน้นไหล่ ปีก และแขน · ท่าละ 3 เซตหนัก",
           )
-        : t("Balanced split", "แบ่งสมดุล"));
+        : t(
+            "V-taper and arms · 2 hard sets",
+            "เน้นไหล่ ปีก และแขน · ท่าละ 2 เซตหนัก",
+          )
+      : weekOfDate(state, date).some((m) => m.startsWith("full"))
+        ? t(
+            "Full body. The project's focus starts at 4 gym days a week",
+            "ฝึกทั้งตัว จุดเน้นของโปรเจกต์เริ่มเมื่อเข้ายิม 4 วันขึ้นไป",
+          )
+        : focus
+          ? t(
+              focus[0] + ", " + focus[1] + " first",
+              "เน้น" + focus[2] + " " + focus[3] + "ก่อน",
+            )
+          : t("Balanced split", "แบ่งสมดุล"));
   const programLinks = el("div", b, undefined, "program-links");
   btn(programLinks, t("Change project", "เปลี่ยนโปรเจกต์"), () =>
     go("transformation"),
@@ -3474,9 +3495,7 @@ function sideQuests(r, plan) {
       "ทำแล้วได้ XP เพิ่ม ไม่ทำก็ไม่เสียอะไร",
     ),
   );
-  const legDay = ["lowerA", "lowerB", "fullA", "fullB", "fullC"].includes(
-    plan.day,
-  );
+  const legDay = regionOf(plan.day).includes("lower");
   const list = el("div", box2, undefined, "side-quests");
   const cutting = state.profile?.goal === "cut";
   const quests = Object.entries(SIDE_QUESTS).sort(
@@ -4001,6 +4020,19 @@ function status() {
   const level = Math.min(state.phase?.level ?? 0, 4);
   const does = (l) => {
     const r = phaseRules[l];
+    if (isUpperFocus(state.profile?.week))
+      return (
+        (thirdSetOn(state, date)
+          ? t("3 hard sets on most lifts", "เกือบทุกท่า 3 เซตหนัก")
+          : t("2 hard sets per lift", "ทุกท่า 2 เซตหนัก")) +
+        t(
+          " · RIR 2 on main lifts, 1 on the rest",
+          " · ท่าหลัก RIR 2 ท่าเล็ก RIR 1",
+        ) +
+        (r.heavyRange
+          ? " · " + t("main compounds 5–8 reps", "ท่าหลัก compound 5–8 ครั้ง")
+          : "")
+      );
     return [
       t(
         r.prioritySets ? "first two lifts 3 sets" : "2 sets per lift",
@@ -4559,11 +4591,15 @@ function daysSinceRegion(mode, before) {
 }
 const regionName = (mode) => {
   const r = regionOf(mode);
-  return r.length > 1
+  return r.length > 2
     ? t("Whole body", "ทั้งตัว")
-    : r[0] === "upper"
+    : r.length > 1
       ? t("Upper body", "ช่วงบน")
-      : t("Legs", "ขา");
+      : r[0] === "push"
+        ? t("Chest, shoulders and triceps", "อก ไหล่ และหลังแขน")
+        : r[0] === "pull"
+          ? t("Back and biceps", "หลังและหน้าแขน")
+          : t("Legs", "ขา");
 };
 /** Whether this week's streak shield is free, or used on which day. */
 function shieldOf(ws) {
@@ -5160,11 +5196,15 @@ function weekPreview(parent) {
     fullB: ["Full B", "ทั้งตัว B"],
     fullC: ["Full C", "ทั้งตัว C"],
     focus: ["Focus", "เน้น"],
+    upperPush: ["Push", "ดัน"],
+    upperPull: ["Pull", "ดึง"],
+    legsShort: ["Legs+", "ขา+แขน"],
     recovery: ["Recov", "ฟื้น"],
     rest: ["Rest", "พัก"],
   };
   const b = box(parent, t("This week", "แผนสัปดาห์นี้"));
   b.id = "week-preview";
+  if (isUpperFocus(week)) whyPlan(b, Boolean(state.upperFocus?.three));
   const strip = el("div", b, undefined, "week-strip");
   strip.setAttribute("role", "tablist");
   for (const [i, mode] of week.entries()) {
@@ -5211,9 +5251,10 @@ function weekPreview(parent) {
     exercises,
     week,
     standingSwaps(state, d),
-    state.phase?.level || 0,
+    phaseOn(state, d),
     activeProject(state).ref,
     deloadActive(state.deload, d),
+    thirdSetOn(state, d),
   );
   if (!plan.items.length) {
     msg(
@@ -5410,6 +5451,224 @@ function weekEditor(parent) {
       ),
     );
   }
+}
+/** Why the upper-body plan is built this way: what research supports, what is unclear and
+ * what is a judgment. */
+function whyPlan(parent, three) {
+  const d = el("details", parent, undefined, "plan-why");
+  el("summary", d, t("Why this plan? The evidence", "ทำไมจัดแบบนี้ (หลักฐาน)"));
+  const { muscles } = weekVolume(exercises, upperFocusWeek, three);
+  el(
+    "h3",
+    d,
+    three
+      ? t("Sets a week, growth version", "เซตต่อสัปดาห์ แบบเน้นโตสุด")
+      : t("Sets a week, 2-set version", "เซตต่อสัปดาห์ แบบ 2 เซต"),
+  );
+  const table = el("table", d);
+  const head = el("tr", el("thead", table));
+  for (const h of [
+    t("Muscle", "กล้าม"),
+    t("Direct", "ตรง"),
+    t("With indirect", "รวมอ้อม"),
+    t("Most in a day", "มากสุดต่อวัน"),
+  ])
+    el("th", head, h).setAttribute("scope", "col");
+  const body = el("tbody", table);
+  for (const m of [
+    "sideDelts",
+    "lats",
+    "chest",
+    "biceps",
+    "triceps",
+    "upperBack",
+    "rearDelts",
+  ]) {
+    const tr = el("tr", body);
+    const e = exercises.find((x) => x.primary === m);
+    el("th", tr, state.lang === "th" ? e.primaryTh : e.primaryEn).setAttribute(
+      "scope",
+      "row",
+    );
+    const v = muscles[m];
+    for (const n of [v.direct, v.all, v.peak]) el("td", tr, String(n));
+  }
+  msg(
+    d,
+    t(
+      "Indirect sets count half: a bench press also works the triceps, a row the biceps. Most in a day uses the same count.",
+      "เซตทางอ้อมนับครึ่ง เช่น เบนช์ใช้หลังแขนด้วย โรว์ใช้หน้าแขนด้วย ช่องมากสุดต่อวันนับแบบเดียวกัน",
+    ),
+  );
+  for (const part of planWhy(three)) {
+    el("h3", d, t(...part.title));
+    const list = el("ul", d);
+    for (const line of part.lines) el("li", list, t(...line));
+  }
+  btn(d, t("Read the studies", "ดูงานวิจัยทั้งหมด"), () => go("science"));
+}
+/** The upper-body plan as a choice: it replaces the week from today and leaves the
+ * Reawakening phase. Records, XP, streak and exercise swaps stay as they are. It has two
+ * versions: growth (a third set after two weeks) and two sets throughout. */
+function upperFocusBox(parent) {
+  const on = isUpperFocus(state.profile.week);
+  const growth = Boolean(state.upperFocus?.three);
+  const b = box(parent, t("Upper-body plan", "แผนเน้นช่วงบน"));
+  b.id = "upper-focus";
+  msg(
+    b,
+    t(
+      "5 days including the weekend, built for a V-taper and bigger arms: push and pull twice each, plus a short leg day with arms. Every set is hard, stopping with 1–2 reps left. No Reawakening phase.",
+      "5 วันรวมเสาร์อาทิตย์ เน้นไหล่กว้าง ปีก และแขน: วันดัน 2 วันดึง 2 และขาสั้น + แขน 1 ทุกเซตเล่นหนัก หยุดเมื่อเหลือแรงอีก 1–2 ครั้ง ไม่มีระยะหวนคืน",
+    ),
+  );
+  const span = (three) => {
+    const all = Object.values(
+      weekVolume(exercises, upperFocusWeek, three).minutes,
+    );
+    return Math.min(...all) + "–" + Math.max(...all);
+  };
+  const about = el("ul", b, undefined, "plan-versions");
+  for (const [name, text, three] of [
+    [
+      t("Most growth", "เน้นโตสุด"),
+      t(
+        "3 sets on most lifts, after 2 weeks at 2 sets",
+        "เกือบทุกท่า 3 เซต โดยสองสัปดาห์แรกเริ่มที่ 2 เซต",
+      ),
+      true,
+    ],
+    [t("Two sets", "แบบ 2 เซต"), t("2 sets per lift", "ทุกท่า 2 เซต"), false],
+  ]) {
+    const li = el("li", about);
+    el("strong", li, name);
+    el(
+      "span",
+      li,
+      " · " + text + " · " + span(three) + t(" min a day", " นาทีต่อวัน"),
+    );
+  }
+  whyPlan(b, on ? growth : true);
+  // Changing the day in the middle of a workout would hide the lifts being logged.
+  const midWorkout = () => {
+    if (!onDate("sets").some(realSet) || questOn(date)) return false;
+    notice.textContent = t(
+      "Finish today's workout first, then change the plan.",
+      "จบการฝึกวันนี้ก่อน แล้วค่อยเปลี่ยนแผน",
+    );
+    return true;
+  };
+  // A session already finished today keeps the plan it was done with.
+  const from = () => (questOn(date) ? shiftDay(date, 1) : date);
+  const setVersion = (s, three) => {
+    const since = s.upperFocus?.since ?? from();
+    const ramped = shiftDay(since, RAMP_DAYS);
+    s.upperFocus = {
+      since,
+      three: three ? (ramped > from() ? ramped : from()) : null,
+    };
+    // The longest day of the growth version needs the full hour.
+    if (three && s.profile.minutes < 60) s.profile.minutes = 60;
+  };
+  const minutesNote = (three) =>
+    three && state.profile.minutes < 60
+      ? " " +
+        t(
+          "Your training time is set to 60 minutes so no lift is dropped.",
+          "เวลาฝึกจะตั้งเป็น 60 นาที เพื่อไม่ให้ท่าท้าย ๆ ถูกตัด",
+        )
+      : "";
+  if (on) {
+    row(
+      b,
+      t("In use", "กำลังใช้แผนนี้") +
+        " · " +
+        (growth ? t("most growth", "เน้นโตสุด") : t("two sets", "แบบ 2 เซต")) +
+        (growth && !thirdSetOn(state, date)
+          ? " · " +
+            t("3 sets from ", "3 เซตเริ่ม ") +
+            dateText(state.upperFocus.three, t)
+          : ""),
+    );
+    btn(
+      b,
+      growth
+        ? t("Switch to 2 sets", "เปลี่ยนเป็นแบบ 2 เซต")
+        : t("Switch to most growth", "เปลี่ยนเป็นแบบเน้นโตสุด"),
+      async () => {
+        if (midWorkout()) return;
+        if (
+          await systemConfirm(
+            growth
+              ? t("Switch to 2 sets?", "เปลี่ยนเป็นแบบ 2 เซต?")
+              : t("Switch to most growth?", "เปลี่ยนเป็นแบบเน้นโตสุด?"),
+            t(
+              "Only the number of sets changes. The days, records and XP stay.",
+              "เปลี่ยนแค่จำนวนเซต ตารางวัน ประวัติ และ XP อยู่เหมือนเดิม",
+            ) + minutesNote(!growth),
+            t("Switch", "เปลี่ยน"),
+          )
+        )
+          await save((s) => setVersion(s, !growth));
+      },
+    );
+    btn(b, t("Back to the standard week", "กลับไปแผนปกติ"), async () => {
+      if (
+        await systemConfirm(
+          t("Go back to the standard week?", "กลับไปแผนปกติ?"),
+          t(
+            "The weekly schedule changes from today. Your phase, records and XP stay.",
+            "ตารางรายสัปดาห์เปลี่ยนตั้งแต่วันนี้ ระยะการฝึก ประวัติ และ XP อยู่เหมือนเดิม",
+          ),
+          t("Go back", "เปลี่ยนกลับ"),
+        )
+      ) {
+        const week = weekFor(state.profile.days ?? 5);
+        await save((s) => {
+          freezePast(s, week);
+          s.profile.week = [...week];
+          delete s.upperFocus;
+        });
+      }
+    });
+    return;
+  }
+  const start = async (three) => {
+    if (midWorkout()) return;
+    if (
+      !(await systemConfirm(
+        three
+          ? t("Use the most-growth plan?", "ใช้แผนแบบเน้นโตสุด?")
+          : t("Use the 2-set plan?", "ใช้แผนแบบ 2 เซต?"),
+        t(
+          "This replaces your weekly schedule from today and skips Reawakening. Your records, XP, level and streak stay. You can still move the days.",
+          "ตารางรายสัปดาห์จะเปลี่ยนตั้งแต่วันนี้ และข้ามระยะหวนคืน ประวัติ XP เลเวล และสตรีคอยู่เหมือนเดิม ย้ายวันเองได้ภายหลัง",
+        ) +
+          (state.bwLifts
+            ? " " +
+              t(
+                "The plan starts with lat pulldowns; you can switch pull-ups and dips back on in Training.",
+                "แผนนี้เริ่มด้วยแลตพูลดาวน์ เปิดดึงข้อกับดิปส์กลับได้ในหน้าฝึก",
+              )
+            : "") +
+          minutesNote(three),
+        t("Use this plan", "ใช้แผนนี้"),
+      ))
+    )
+      return;
+    await save((s) => {
+      freezePast(s, upperFocusWeek);
+      s.profile.week = [...upperFocusWeek];
+      s.profile.days = 5;
+      // The plan is built on lat pulldowns and pushdowns; pull-ups and dips stay a choice on Training.
+      s.bwLifts = false;
+      if (!(s.phase?.level > 0)) s.phase = { level: 1, since: from() };
+      delete s.upperFocus;
+      setVersion(s, three);
+    });
+  };
+  btn(b, t("Use most growth", "ใช้แบบเน้นโตสุด"), () => start(true), true);
+  btn(b, t("Use 2 sets", "ใช้แบบ 2 เซต"), () => start(false));
 }
 function settings() {
   const p = state.profile || defaults;
@@ -5622,7 +5881,10 @@ function settings() {
       );
     },
   );
-  if (state.profile) weekEditor(main);
+  if (state.profile) {
+    upperFocusBox(main);
+    weekEditor(main);
+  }
   const effect = box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ"));
   const sound = input(
     effect,

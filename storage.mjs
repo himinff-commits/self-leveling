@@ -147,6 +147,15 @@ export function validate(s) {
   )
     throw Error("Invalid light week.");
   if (
+    s?.upperFocus !== undefined &&
+    s.upperFocus !== null &&
+    !(
+      iso(s.upperFocus.since) &&
+      (s.upperFocus.three === null || iso(s.upperFocus.three))
+    )
+  )
+    throw Error("Invalid upper-body plan.");
+  if (
     s?.deloadSkip !== undefined &&
     s.deloadSkip !== null &&
     !iso(s.deloadSkip)

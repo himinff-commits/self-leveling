@@ -65,7 +65,74 @@ const days = {
     "incline-dumbbell-curl",
     "overhead-triceps-extension",
   ],
+  // The upper-body plan (`upperFocusWeek`), built for a V-taper and bigger arms: side
+  // delts come second on push days, lats lead the pull days, and the short leg day adds a
+  // third weekly dose for side delts, biceps and triceps. If time runs out, abs drop first.
+  upperPush: [
+    "bench-press",
+    "cable-lateral-raise",
+    "incline-dumbbell-press",
+    "machine-lateral-raise",
+    "cable-fly",
+    // Pushdowns first: the pull-up and dip preference then replaces them, and the overhead
+    // extension, which trains the triceps stretched, always stays.
+    "triceps-pushdown",
+    "overhead-triceps-extension",
+  ],
+  upperPull: [
+    "lat-pulldown",
+    "lat-biased-row",
+    "chest-supported-row",
+    "single-arm-cable-pulldown",
+    "reverse-pec-deck",
+    "incline-dumbbell-curl",
+    "hammer-curl",
+  ],
+  legsShort: [
+    "deadlift",
+    "leg-press",
+    "cable-lateral-raise",
+    "dumbbell-lateral-raise",
+    "cable-curl",
+    "triceps-pushdown",
+    "incline-dumbbell-curl",
+    "overhead-triceps-extension",
+    "cable-crunch",
+  ],
 };
+/** Session types of the upper-body plan: two hard sets per lift in every phase, or three
+ * in its growth version. */
+const HARD_DAYS = new Set(["upperPush", "upperPull", "legsShort"]);
+/** Lifts that stay at two sets in the growth version. Curls on pull days: the four pulls
+ * already work the biceps, and a third set would pass about 11 half-counted sets in one
+ * session (Remmert et al. 2025). The leg lifts and abs are maintenance. */
+const STAY_AT_TWO = {
+  upperPull: new Set(["incline-dumbbell-curl", "hammer-curl"]),
+  legsShort: new Set(["deadlift", "leg-press", "cable-crunch"]),
+};
+/** Days on two sets before the third set starts (app choice, not a tested ramp). */
+export const RAMP_DAYS = 14;
+/** True when the growth version's third set applies on a day. `state.upperFocus` holds
+ * `since` (when the plan started) and `three` (first day with three sets, or null). */
+export const thirdSetOn = (s, d) =>
+  Boolean(s?.upperFocus?.three && d >= s.upperFocus.three);
+/** Upper-body plan: four upper days (push and pull twice each, one pair on the weekend)
+ * and one short leg day that also trains arms. Chosen by the player in Settings, never by
+ * a number of gym days. */
+export const upperFocusWeek = [
+  "rest",
+  "upperPush",
+  "upperPull",
+  "legsShort",
+  "recovery",
+  "upperPush",
+  "upperPull",
+];
+/** True when the week's lifting days all belong to the upper-body plan, in any order. */
+export function isUpperFocus(week) {
+  const lifting = (week ?? []).filter((m) => m !== "rest" && m !== "recovery");
+  return lifting.length > 0 && lifting.every((m) => HARD_DAYS.has(m));
+}
 /** Session types that are lifting days (everything except recovery and rest). */
 export const trainingDays = Object.keys(days);
 /** Starting week for a number of gym days (Monday first; Sunday stays a rest day).
@@ -320,6 +387,7 @@ export function session(
   phase = 0,
   ref = "",
   deload = false,
+  third = false,
 ) {
   const days = programDays(ref);
   const day = week[(new Date(date + "T12:00:00").getDay() + 6) % 7];
@@ -344,10 +412,22 @@ export function session(
     const priority = days[day].indexOf(id) < 2;
     const rule = phaseRules[Math.min(Math.max(phase, 0), 4)];
     const vTaper = rule.vTaper && V_TAPER.has(ex.primary);
-    const planned = Math.min(
-      4,
-      (rule.prioritySets && priority ? 3 : 2) + (vTaper ? 1 : 0),
-    );
+    // The upper-body plan: two hard sets, or three in the growth version.
+    const hard = HARD_DAYS.has(day);
+    const planned = hard
+      ? third && !STAY_AT_TWO[day]?.has(id)
+        ? 3
+        : 2
+      : Math.min(4, (rule.prioritySets && priority ? 3 : 2) + (vTaper ? 1 : 0));
+    // Hard sets end 2 reps short of failure on compounds and 1 short on isolation lifts
+    // (1–2 RIR grew muscle about as much as failure, Refalo et al. 2024).
+    const reserve = hard
+      ? COMPOUND.has(ex.pattern)
+        ? 2
+        : 1
+      : phase === 0
+        ? 3
+        : 2;
     // Strength phases: the first two lifts of the day, when they are compounds, move to a
     // heavier 5–8 rep range (heavier loads favour strength, ACSM 2026).
     const range =
@@ -367,13 +447,48 @@ export function session(
       base: id,
       count,
       ...(range ? { range } : {}),
-      rir:
-        (recovery.mode === "ready" ? (phase === 0 ? 3 : 2) : 4) +
-        (deload ? 2 : 0),
+      rir: (recovery.mode === "ready" ? reserve : 4) + (deload ? 2 : 0),
     });
   }
   plan.minutes = plan.items.length ? Math.ceil(used / 60) : 0;
   return plan;
+}
+/** Planned sets of a normal week: per muscle `direct`, `all` (indirect work counts half, as
+ * in Pelland et al. 2026) and `peak` (the most half-counted sets in one session), and the
+ * estimated `minutes` of each session type. */
+export function weekVolume(library, week, third = false, ref = "") {
+  const muscles = {};
+  const minutes = {};
+  for (let i = 0; i < 7; i++) {
+    // 2026-12-28 is a Monday.
+    const plan = session(
+      shiftDay("2026-12-28", i),
+      180,
+      { mode: "ready" },
+      library,
+      week,
+      {},
+      1,
+      ref,
+      false,
+      third,
+    );
+    if (!plan.items.length) continue;
+    minutes[plan.day] = plan.minutes;
+    const today = {};
+    for (const { id, count } of plan.items) {
+      const e = library.find((x) => x.id === id);
+      for (const m of [e.primary, ...e.secondary]) {
+        const v = (muscles[m] ??= { direct: 0, all: 0, peak: 0 });
+        const n = m === e.primary ? count : count / 2;
+        if (m === e.primary) v.direct += count;
+        v.all += n;
+        today[m] = (today[m] ?? 0) + n;
+        v.peak = Math.max(v.peak, today[m]);
+      }
+    }
+  }
+  return { muscles, minutes };
 }
 /** Exercises that can stand in for a plan item today: the ones session() accepts. One that
  * is already part of the day's program, or in use by another item, would be ignored. */
@@ -964,15 +1079,20 @@ export function powerliftRecord(state, date, exercise) {
   return best;
 }
 
-/** Body region a session trains, for spacing sessions about 48 h apart. */
+/** Body regions a session trains, for spacing sessions about 48 h apart. An ordinary upper
+ * day trains both push and pull muscles; the upper-body plan splits them. */
 export const regionOf = (m) =>
-  m.startsWith("upper") || m === "focus"
-    ? ["upper"]
-    : m.startsWith("lower")
-      ? ["lower"]
-      : m.startsWith("full")
-        ? ["upper", "lower"]
-        : [];
+  m === "upperPush"
+    ? ["push"]
+    : m === "upperPull"
+      ? ["pull"]
+      : m.startsWith("upper") || m === "focus"
+        ? ["push", "pull"]
+        : m.startsWith("lower") || m === "legsShort"
+          ? ["lower"]
+          : m.startsWith("full")
+            ? ["push", "pull", "lower"]
+            : [];
 const isTraining = (m) => regionOf(m).length > 0;
 /** True when two sessions on consecutive days train the same region. */
 export function backToBack(a, b) {
@@ -1014,7 +1134,7 @@ export function shiftWeek(week, today, missed, opt = {}) {
   const { next, pin, blocked = [], lead } = opt;
   const base = [...week];
   for (const i of missed) base[i] = "rest";
-  const doneCount = { upper: 0, lower: 0 };
+  const doneCount = { push: 0, pull: 0, lower: 0 };
   for (let i = 0; i < today; i++)
     if (!missed.includes(i)) for (const r of regionOf(week[i])) doneCount[r]++;
   const need = (m) => Math.min(...regionOf(m).map((r) => doneCount[r]));
