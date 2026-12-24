@@ -11,7 +11,7 @@
  * - Without waist: BF% ≈ 1.2 × BMI + 0.23 × age − 16.2 (men) / − 5.4 (women) (Deurenberg et al. 1991).
  * - Untrained men typically sit near FFMI 17–19; ~25 is the commonly cited natural ceiling.
  */
-import { estimateMax } from "./engine.mjs";
+import { estimateStrength } from "./engine.mjs";
 
 export const RANKS = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
 const CUTS = [20, 35, 50, 62, 74, 84, 92];
@@ -146,7 +146,7 @@ export function hunterProfile(state, date, weight) {
     let best = 0,
       baseline = false;
     for (const s of good.filter((x) => x.exercise === id && x.load > 0)) {
-      const m = estimateMax(s.load, s.reps) ?? 0;
+      const m = estimateStrength(s.load, s.reps) ?? 0;
       if (m > best) {
         best = m;
         baseline = Boolean(s.baseline);

@@ -139,12 +139,13 @@ export function validProject(p) {
     )
   );
 }
+/** Reads the chosen picture; throws Error("type") for a file the app does not take. */
 async function localImage(file) {
   if (
     !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
     file.size > 6e6
   )
-    throw Error("Use a JPEG, PNG or WebP up to 6 MB.");
+    throw Error("type");
   const img = new Image(),
     url = URL.createObjectURL(file);
   try {
@@ -285,6 +286,7 @@ export function renderTransformation({
   save,
   currentWeight,
   go,
+  explain,
 }) {
   const project = activeProject(state);
   const savedRef = (id) =>
@@ -507,8 +509,8 @@ export function renderTransformation({
         focus,
         "p",
         t(
-          "Balanced split: every muscle group gets equal work. Set your own priorities below.",
-          "ตารางสมดุล ทุกกลุ่มกล้ามได้งานเท่ากัน ตั้งลำดับความสำคัญเองได้ด้านล่าง",
+          "Balanced split: every muscle group gets equal work. The priorities below are your own notes and do not change the plan.",
+          "ตารางสมดุล ทุกกลุ่มกล้ามได้งานเท่ากัน ช่องลำดับความสำคัญด้านล่างเป็นโน้ตของคุณเอง ไม่เปลี่ยนตาราง",
         ),
         "muted",
       );
@@ -581,8 +583,8 @@ export function renderTransformation({
       more,
       "p",
       t(
-        "Saving a preset reorders your training days so its focus muscles come first. Self-defined and custom projects keep the balanced split. Pick which weekday runs which session in Settings.",
-        "เมื่อบันทึกโปรเจกต์ ตารางฝึกจะจัดลำดับใหม่ให้กล้ามเนื้อที่เน้นมาก่อน โปรเจกต์กำหนดเองใช้ตารางแบบสมดุล เลือกว่าวันไหนฝึกอะไรได้ที่หน้าตั้งค่า",
+        "Saving a preset reorders your training days so its focus muscles come first, from 4 gym days a week. Self-defined and custom projects keep the balanced split. Pick which weekday runs which session in Settings.",
+        "เมื่อบันทึกโปรเจกต์ ตารางฝึกจะจัดลำดับใหม่ให้กล้ามเนื้อที่เน้นมาก่อน (เมื่อเข้ายิม 4 วันขึ้นไป) โปรเจกต์กำหนดเองใช้ตารางแบบสมดุล เลือกว่าวันไหนฝึกอะไรได้ที่หน้าตั้งค่า",
       ),
       "muted",
     );
@@ -626,7 +628,16 @@ export function renderTransformation({
           go("home");
         }
       } catch (e) {
-        note.textContent = e.message;
+        console.error(e);
+        // A picture that cannot be used, or a save that failed.
+        note.textContent =
+          /** @type {any} */ (e)?.message === "type" ||
+          /** @type {any} */ (e)?.name === "EncodingError"
+            ? t(
+                "This picture cannot be used. Choose a JPEG, PNG or WebP up to 6 MB.",
+                "ใช้รูปนี้ไม่ได้ เลือกไฟล์ JPEG, PNG หรือ WebP ไม่เกิน 6 MB",
+              )
+            : explain(e);
       } finally {
         submit.disabled = start.disabled = false;
       }
@@ -635,10 +646,7 @@ export function renderTransformation({
       event.preventDefault();
       commit(false);
     };
-    const short =
-      id === "self" || id === "custom"
-        ? t("Project", "โปรเจกต์")
-        : r[1].split(" ")[0];
+    const short = id === "self" || id === "custom" ? "" : r[1].split(" ")[0];
     const start = action(
       page,
       "",
@@ -655,8 +663,10 @@ export function renderTransformation({
       start,
       "span",
       active
-        ? t("Continue Project ", "ทำโปรเจกต์ ") + short + t("", " ต่อ")
-        : t("Start Project ", "เริ่มโปรเจกต์ ") + short,
+        ? [t("Continue Project", "ทำโปรเจกต์"), short, t("", "ต่อ")]
+            .filter(Boolean)
+            .join(" ")
+        : [t("Start Project", "เริ่มโปรเจกต์"), short].filter(Boolean).join(" "),
     );
     icon(start, "arrow");
     start.append(start.firstElementChild);

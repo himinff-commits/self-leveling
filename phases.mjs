@@ -45,7 +45,8 @@ export function phaseDaysLeft(state, day) {
   return Math.max(0, phaseRules[level].minWeeks * 7 - gap(day, start));
 }
 /** Phase change needs: enough time in the phase (phaseRules.minWeeks), 8+ sessions,
- * a good check-in today, no pain or technique flags, and a real strength gain: estimated
+ * a good check-in today, no pain or technique flags in the last eight sessions (an old
+ * flag must not lock the phase for good), and a real strength gain: estimated
  * 1RM up by PHASE_GAIN or more on at least two compound lifts. Returns "final",
  * "history", "time", "recovery", "technique", "performance" or "eligible". */
 export function phaseReview(state, day) {
@@ -74,11 +75,16 @@ export function phaseReview(state, day) {
   const sets = state.sets.filter(
     (s) => s.date >= first && s.date <= day && !s.warmup,
   );
-  if (sets.some((s) => s.pain || !s.technique) || sets.length < 16)
+  const recent = sessions[7].date;
+  if (
+    sets.some((s) => s.date >= recent && (s.pain || !s.technique)) ||
+    sets.length < 16
+  )
     return "technique";
   const lifts = new Map();
   for (const s of sets) {
     if (!(s.load > 0) || !COMPOUND_IDS.has(s.exercise)) continue;
+    if (s.pain || !s.technique) continue;
     if (!lifts.has(s.exercise)) lifts.set(s.exercise, new Map());
     const byDay = lifts.get(s.exercise);
     const e1rm = s.load * (1 + s.reps / 30);

@@ -4657,7 +4657,12 @@ main .ref-tile:before {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(0deg, #08090bf2 0%, #08090b99 26%, transparent 55%);
+  background: linear-gradient(
+    0deg,
+    #08090bf2 0%,
+    #08090b99 26%,
+    transparent 55%
+  );
 }
 /* Character art in grey-scale manga tone (its own layer so iOS Safari applies the filter). */
 .tile-art {
@@ -5053,4 +5058,222 @@ main .ref-tile small {
   .physique-detail {
     max-width: 720px;
   }
+}
+
+/* ---- Layout and reading fixes ---- */
+/* A hidden field stays hidden, whatever display its parent gives inputs. */
+[hidden] {
+  display: none !important;
+}
+/* Registration: centred when it fits, and scrollable to its first line when it does not
+ * (centring with justify-content cut the top off on phones). */
+.onboard {
+  justify-content: flex-start;
+}
+.onboard > :first-child {
+  margin-top: auto;
+}
+.onboard > :last-child {
+  margin-bottom: auto;
+}
+.ob-choice {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ob-choice-tall button {
+  padding-inline: 4px;
+}
+.ob-choice-tall strong {
+  font-size: 14px;
+}
+.ob-shaky {
+  padding: 8px 10px;
+  border: 1px solid #c9a96a;
+  border-radius: 6px;
+  background: #0c0c0dcc;
+  color: #f7e6c2;
+}
+#boot-failed small {
+  display: block;
+  margin-top: 14px;
+}
+/* A file field that looks and reads like the other buttons. */
+.file-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 8px 8px 8px 0;
+  padding: 8px 16px;
+  border: 1px solid var(--line-hi);
+  border-radius: 14px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.file-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-pick:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+/* Tick boxes keep their size next to a long label. */
+.check input {
+  flex: none;
+}
+/* Form rows: inputs line up when one label wraps; hints and ticks take the full row. */
+.fields {
+  align-items: end;
+}
+.fields > .muted,
+.fields > label.check,
+.fields > button {
+  grid-column: 1 / -1;
+}
+form > .actions + .muted {
+  margin-top: 12px;
+}
+main > .muted + details {
+  margin-top: 14px;
+}
+output + button {
+  margin-left: 12px;
+}
+.mission-banner > button {
+  margin: 0 8px 8px 0;
+}
+/* Pictures: the enlarge button stays above the running movement, and in the library, where
+ * the captions sit under the picture, the play button moves off them. */
+.art-zoom {
+  z-index: 2;
+}
+.art.compact .art-frame:not(.playing) .art-play {
+  top: 6px;
+  bottom: auto;
+  font-size: 0;
+}
+.art.compact .art-frame:not(.playing) .art-play::before {
+  content: "▶";
+  font-size: 12px;
+}
+.art-legend .chip {
+  min-height: 0;
+}
+/* Small alignments. */
+.ring-stat {
+  text-align: center;
+}
+.quest-row {
+  border-radius: 0;
+}
+.intel:before {
+  content: none;
+}
+.recovery-columns > .panel:first-child {
+  border-top: 1px solid var(--line);
+}
+.dossier-columns .radar {
+  float: none;
+  margin: 0 auto 8px;
+}
+.ov-arc[stroke-dasharray^="0.0 "] {
+  display: none;
+}
+.report-row span {
+  text-align: left;
+}
+.report-row b {
+  text-align: right;
+}
+b,
+strong {
+  font-weight: 700;
+}
+/* The LEVEL UP watermark sat under the text on phones and made it hard to read. */
+@media (max-width: 720px) {
+  .mission-banner::after {
+    content: none;
+  }
+}
+/* Thai has no gaps between letters: tracking meant for Latin capitals pulls words apart. */
+html[lang="th"]
+:is(
+  h1,
+  h2,
+  h3,
+  .kicker,
+  .xp-line,
+  .crumb,
+  .motto,
+  .hero-tag,
+  .project-line,
+  .stat small,
+  .rank-orbit span,
+  .art-phases span,
+  .status-title,
+  .status-id small,
+  .gap-title,
+  .stat-row span,
+  .nav-cap,
+  .attribute-header strong,
+  .rest-phase small,
+  .warmup small,
+  .dedication,
+  .missed-kicker,
+  .missed-card h3,
+  .tile-now,
+  .dv-side,
+  .week-window .sys-tag
+) {
+  letter-spacing: 0;
+}
+/* The update bar waits until the set is done: it floats over the workout's buttons. */
+.focused .update-bar {
+  display: none;
+}
+/* Workout card: the load to use today, and the sets logged so far. */
+.load-advice {
+  margin: 10px 0 2px;
+  padding: 8px 12px;
+  border-left: 2px solid #c4c6ca;
+  color: var(--ink);
+  font-size: 14px;
+}
+.logged-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.logged-sets small {
+  flex-basis: 100%;
+  color: var(--dim);
+}
+.logged-sets button {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+.entry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.entry-row button {
+  flex: none;
+  min-height: 40px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
 }

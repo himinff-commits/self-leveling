@@ -1,5 +1,5 @@
 import { liftAttribute, bodyweightBest, bodyweightText } from "./rank.mjs";
-import { estimateMax, powerliftRecord } from "./engine.mjs";
+import { estimateStrength, powerliftRecord } from "./engine.mjs";
 export function node(parent, tag, text = "", cls = "") {
   const e = document.createElement(tag);
   if (text !== "") e.textContent = text;
@@ -121,13 +121,29 @@ export function goodSets(state, date) {
     (s) => s.date <= date && !s.warmup && !s.pain && s.technique,
   );
 }
+/** @type {Record<string, Intl.DateTimeFormat>} */
+const formats = {};
+/** "Mon 24 Feb" in the player's language, with the year when it is not this one. The
+ * formatters are kept: building one per row made long lists slow. */
+export function dateText(iso, t) {
+  const day = new Date(iso + "T12:00:00");
+  const year = day.getFullYear() !== new Date().getFullYear();
+  const locale = t("en-GB", "th-TH");
+  formats[locale + year] ??= new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(year ? { year: "2-digit" } : {}),
+  });
+  return formats[locale + year].format(day);
+}
 export function records(state, date) {
   const best = new Map(),
     out = [];
   for (const s of goodSets(state, date)
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date))) {
-    const value = s.load ? estimateMax(s.load, s.reps) : s.reps;
+    const value = s.load ? estimateStrength(s.load, s.reps) : s.reps;
     if (value === null) continue;
     const key = s.exercise + (s.load ? " / kg" : " / reps");
     if (value > (best.get(key) || 0)) {
@@ -146,7 +162,7 @@ function axisValue(state, date, weight, id) {
   const ss = goodSets(state, date).filter((s) => s.exercise === id);
   if (id === "pull-up") return bodyweightBest(ss, id, weight)?.reps ?? null;
   const vals = ss
-    .map((s) => estimateMax(s.load, s.reps))
+    .map((s) => estimateStrength(s.load, s.reps))
     .filter((v) => v !== null);
   return vals.length ? Math.max(...vals) / weight : null;
 }
@@ -317,11 +333,11 @@ export function strengthPanel(parent, context) {
           (best.set.reps > 1 ? t("Estimated 1RM", "ประมาณ 1RM") : "1RM") +
           " · " +
           best.set.load +
-          " kg × " +
+          t(" kg × ", " กก. × ") +
           best.set.reps +
-          " · BW " +
+          t(" · BW ", " · น้ำหนักตัว ") +
           best.weight +
-          " kg" +
+          t(" kg", " กก.") +
           (best.measured ? "" : t(" (profile)", " (โปรไฟล์)")),
       );
     }

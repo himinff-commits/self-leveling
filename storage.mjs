@@ -219,6 +219,22 @@ export function validate(s) {
   )
     throw Error("Invalid decision history.");
 
+  // Calorie and protein targets replaced since, each with the last day it applied.
+  if (
+    s.oldTargets !== undefined &&
+    (!Array.isArray(s.oldTargets) ||
+      !s.oldTargets.every(
+        (x) =>
+          x &&
+          date(x.to) &&
+          num(x, {
+            kcal: [1200, 6500],
+            proteinPerKg: [1.2, 3],
+            weight: [30, 350],
+          }),
+      ))
+  )
+    throw Error("Invalid target history.");
   for (const [key, entry] of Object.entries(s.weights ?? {})) {
     if (
       !/^[a-z0-9-]+$/.test(key) ||
@@ -277,43 +293,96 @@ export function validate(s) {
   }
   return s;
 }
-const open = new Promise((resolve) => {
-  if (!globalThis.indexedDB) {
-    resolve(null);
-    return;
+/** The records could not be reached. `code`: "open" (the browser would not open the
+ * database, or never answered). They may be untouched on disk, so never treat this as an
+ * empty app: a player who registers again on top of it believes everything is gone. */
+export class StorageError extends Error {
+  /** @param {string} code @param {unknown} [cause] */
+  constructor(code, cause) {
+    super(
+      "Storage unavailable: " +
+        String(/** @type {any} */ (cause)?.message ?? code),
+    );
+    this.name = "StorageError";
+    this.code = code;
   }
-  let req;
-  try {
-    req = indexedDB.open("project-toji", 1);
-  } catch {
-    resolve(null);
-    return;
-  }
-  req.onupgradeneeded = () => req.result.createObjectStore("state");
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => resolve(null);
-}).catch(() => null);
+}
+const OPEN_LIMIT = 8000;
+/** @type {Promise<IDBDatabase> | null} */
+let connection = null;
+// No database at all (sandboxed previews, blocked storage): records live in memory for the session.
+let memoryOnly = false;
+try {
+  memoryOnly = !globalThis.indexedDB;
+} catch {
+  memoryOnly = true;
+}
+/** True when nothing can be kept on this device, so the interface can say so. */
+export const isMemoryOnly = () => memoryOnly;
+/** Open once and reuse. iOS drops the connection while the app sleeps; the next call reopens. */
+function connect() {
+  if (connection) return connection;
+  const own = new Promise((resolve, reject) => {
+    let settled = false;
+    const drop = () => {
+      if (connection === own) connection = null;
+    };
+    const fail = (e) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(late);
+      drop();
+      reject(new StorageError("open", e));
+    };
+    // WebKit sometimes never answers an open request after a cold start.
+    const late = setTimeout(() => fail(Error("no answer")), OPEN_LIMIT);
+    let req;
+    try {
+      req = indexedDB.open("project-toji", 1);
+    } catch (e) {
+      fail(e);
+      return;
+    }
+    req.onupgradeneeded = () => req.result.createObjectStore("state");
+    req.onsuccess = () => {
+      const db = req.result;
+      if (settled) return db.close();
+      settled = true;
+      clearTimeout(late);
+      db.onclose = drop;
+      db.onversionchange = () => {
+        db.close();
+        drop();
+      };
+      resolve(db);
+    };
+    req.onerror = () => fail(req.error);
+  });
+  connection = own;
+  return own;
+}
+/** @type {any} */
 let memory = null;
-/** Without IndexedDB (private mode, sandboxed previews) records live in memory for the session. */
 function transactInMemory(change) {
-  const current = validate(memory || fresh());
+  // Work on a copy: a refused change must not stay behind and block every later save.
+  const current = validate(structuredClone(memory ?? fresh()));
   const result = change ? validate(change(current) || current) : current;
   if (change) memory = result;
   return result;
 }
-export async function transact(change) {
-  const db = await open;
-  if (!db) return transactInMemory(change);
+/** One read (or read and write) of the player document.
+ * @param {IDBDatabase} db @param {(doc: any) => any} step gets the stored document and
+ * returns what to store, or undefined to store nothing */
+function once(db, mode, step) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("state", change ? "readwrite" : "readonly"),
+    const tx = db.transaction("state", mode),
       store = tx.objectStore("state");
     let result, err;
     const get = store.get("player");
     get.onsuccess = () => {
       try {
-        const current = validate(get.result || fresh());
-        result = change ? validate(change(current) || current) : current;
-        if (change) store.put(result, "player");
+        result = step(get.result);
+        if (mode === "readwrite") store.put(result, "player");
       } catch (e) {
         err = e;
         tx.abort();
@@ -323,4 +392,33 @@ export async function transact(change) {
     tx.onabort = () => reject(err || tx.error);
     tx.onerror = () => reject(err || tx.error);
   });
+}
+/** Run on the open connection; if the browser closed it, open it again and try once more.
+ * Nothing was written by the failed attempt, so repeating is safe. */
+async function withDatabase(mode, step) {
+  for (let again = false; ; again = true) {
+    const db = await connect();
+    try {
+      return await once(db, mode, step);
+    } catch (e) {
+      const lost = ["InvalidStateError", "UnknownError"].includes(
+        /** @type {any} */ (e)?.name,
+      );
+      if (again || !lost) throw e;
+      connection = null;
+    }
+  }
+}
+export async function transact(change) {
+  if (memoryOnly) return transactInMemory(change);
+  return withDatabase(change ? "readwrite" : "readonly", (doc) => {
+    const current = validate(doc || fresh());
+    return change ? validate(change(current) || current) : current;
+  });
+}
+/** The stored document exactly as it is, without checking it: for a rescue copy when a
+ * record no longer passes validation. Undefined when nothing is stored. */
+export async function storedDocument() {
+  if (memoryOnly) return memory ?? undefined;
+  return withDatabase("readonly", (doc) => doc);
 }

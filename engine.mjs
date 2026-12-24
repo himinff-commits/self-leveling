@@ -375,6 +375,20 @@ export function session(
   plan.minutes = plan.items.length ? Math.ceil(used / 60) : 0;
   return plan;
 }
+/** Exercises that can stand in for a plan item today: the ones session() accepts. One that
+ * is already part of the day's program, or in use by another item, would be ignored. */
+export function swapChoices(plan, item, library, ref = "") {
+  const base = library.find((e) => e.id === item.base);
+  const program = programDays(ref)[plan.day] ?? [];
+  return [item.base, ...(base?.substitutions ?? [])]
+    .map((id) => library.find((e) => e.id === id))
+    .filter(
+      (x) =>
+        x?.unit === "reps" &&
+        (x.id === item.base || !program.includes(x.id)) &&
+        !plan.items.some((o) => o !== item && o.id === x.id),
+    );
+}
 /** Light week (deload): 7 days from `start` to `end` inclusive. */
 export function deloadActive(d, date) {
   return Boolean(d?.start && d.start <= date && date <= d.end);
@@ -390,27 +404,43 @@ const GRADE_RANK = { S: 4, A: 3, B: 2, C: 1 };
  * slightly lowered strength (Coleman et al. 2024), so the light week keeps training.
  * Signals: "grades" — the last two graded sessions each fell below the one before;
  * "readiness" — 3+ low-readiness check-ins in the last 7 days; "weeks" — 8+ weeks of
- * training since the first session or the last light week. Quiet during a light week,
- * within 7 days after one ends, and for 7 days after the player skips a suggestion.
+ * training since the first session, the last light week or the last week without training
+ * (a break is rest too). Quiet during a light week, within 7 days after one ends, for 7
+ * days after the player skips a suggestion, and when coming back from a break.
  * @param {{ date: string, quests: any[], grades: string[], lowReadiness: number,
  *   last?: { start: string, end: string }, skipped?: string }} o */
 export function deloadSignal(o) {
   if (o.last && dayGap(o.date, o.last.end) < 7) return null;
   if (o.skipped && dayGap(o.date, o.skipped) < 7) return null;
+  const trained = [
+    ...new Set(
+      o.quests
+        .filter((q) => q.kind === "training" && q.date <= o.date)
+        .map((q) => q.date),
+    ),
+  ].sort();
+  // Seven days or more without a session.
+  const back = trained.length > 0 && dayGap(o.date, trained.at(-1)) > 7;
   const g = o.grades.filter((x) => GRADE_RANK[x]).slice(-3);
   if (
+    !back &&
     g.length === 3 &&
     GRADE_RANK[g[2]] < GRADE_RANK[g[1]] &&
     GRADE_RANK[g[1]] < GRADE_RANK[g[0]]
   )
     return "grades";
   if (o.lowReadiness >= 3) return "readiness";
-  const trained = o.quests
-    .filter((q) => q.kind === "training" && q.date <= o.date)
-    .map((q) => q.date)
-    .sort();
-  const since = o.last?.end ?? trained[0];
-  if (since && trained.some((d) => d > since) && dayGap(o.date, since) >= 56)
+  let since = trained[0];
+  trained.forEach((d, i) => {
+    if (i && dayGap(d, trained[i - 1]) > 7) since = d;
+  });
+  if (o.last && o.last.end > since) since = o.last.end;
+  if (
+    !back &&
+    since &&
+    trained.some((d) => d > since) &&
+    dayGap(o.date, since) >= 56
+  )
     return "weeks";
   return null;
 }
@@ -424,6 +454,8 @@ const COMPOUND = new Set([
   "Knee and hip extension",
   "Hip hinge",
 ]);
+/** Two decimals at most: 27.8 + 2.5 must read 30.3, not 30.299999999999997. */
+const cents = (kg) => Math.round(kg * 100) / 100;
 /** Warm-up sets before the first working set (Ribeiro et al. 2020: 40 % and 80 % of the
  * training load). Compounds: 40 % × 6, then 80 % × 3 (fewer reps than the study so the
  * warm-up does not tire the working sets). Isolation: one set at 50 % × 8. Loads are
@@ -432,7 +464,7 @@ const COMPOUND = new Set([
 export function warmupSets(workLoad, exercise, increment = 2.5) {
   if (!(workLoad > 0) || !exercise) return [];
   const step = increment > 0 ? increment : 2.5;
-  const round = (x) => Math.round(x / step) * step;
+  const round = (x) => cents(Math.round(x / step) * step);
   const plan = COMPOUND.has(exercise.pattern)
     ? [
         [0.4, 6],
@@ -539,12 +571,16 @@ export function loadStep(exercise, load, increment = 2.5) {
       : [...new Set([inc, 2.5, 1.25])].sort((a, b) => b - a);
   return steps.find((x) => x <= 0.1 * load) ?? steps.at(-1);
 }
+/** Strength holds for about three weeks without training and is lost faster after that
+ * (McMaster et al. 2013), so a load from longer ago is a record, not today's target. */
+export const loadIsStale = (daysAway) => daysAway > 21;
 /** Load for the next session from the last session's working sets and the verdict. */
 export function nextLoad(sets, exercise, action, increment = 2.5) {
   const top = sets.filter((s) => !s.warmup).at(-1)?.load ?? 0;
-  if (action === "increase") return top + loadStep(exercise, top, increment);
+  if (action === "increase")
+    return cents(top + loadStep(exercise, top, increment));
   if (action === "decrease")
-    return Math.max(0, top - loadStep(exercise, top, increment));
+    return cents(Math.max(0, top - loadStep(exercise, top, increment)));
   return top;
 }
 export function volume(sets, library) {
@@ -565,6 +601,10 @@ export function estimateMax(load, reps) {
     ? load * (reps === 1 ? 1 : 1 + reps / 30)
     : null;
 }
+/** For strength scores and records. The formula is only used up to 10 reps, so a longer set
+ * counts as its 10-rep value: a floor that keeps the lift on the board, not a guess. */
+export const estimateStrength = (load, reps) =>
+  estimateMax(load, Math.min(reps, 10));
 /** Macro styles (protein in g per kg body weight, fat as % of calories; carbs fill the rest).
  * Protein 1.6–2.2 g/kg covers the range linked to maximal gains (Morton 2018; Iraki 2019);
  * 2.4 g/kg suits fat loss (Aragon 2017 ISSN). Fat stays ≥ 20 % of calories (Whittaker 2021).
@@ -588,7 +628,8 @@ export function macroSplit(kcal, weight, proteinPerKg, fatPct, goal) {
   if (proteinPerKg < 1.6) warnings.push("protein-low");
   if (goal === "cut" && proteinPerKg < 2.2) warnings.push("cut-protein");
   if (fat * 9 < kcal * 0.2 - 9) warnings.push("fat-low");
-  if (carbs / weight < 3) warnings.push("carbs-low");
+  // A fat-loss target is low in carbs by design; warning about it there only confuses.
+  if (goal !== "cut" && carbs / weight < 3) warnings.push("carbs-low");
   return { protein, fat, carbs, warnings };
 }
 export function nutrition(p, weight = p.weight) {
@@ -637,7 +678,7 @@ export function suggestTargets({
   const rest =
     10 * weight + 6.25 * height - 5 * age + (sex === "female" ? -161 : 5);
   const shift =
-    goal === "cut"
+    goal === "cut" && weight > healthyFloor(height)
       ? -400
       : goal === "gain"
         ? (LEVEL[level] ?? LEVEL.beginner).surplus
@@ -701,12 +742,34 @@ export function paceFromIntake(kcal, burn, weight, target) {
     aggressive: weekly < 0 ? -weekly > weight * 0.01 : weekly > weight * 0.005,
   };
 }
+/** The app never plans below this many kcal a day: under it, food has to be planned with a doctor
+ * or dietitian. */
+export const MIN_KCAL = 1200;
+/** Lowest goal weight the app sets a fat-loss plan for: BMI 18.5, the bottom of the WHO
+ * normal range for adults. */
+export const healthyFloor = (height) =>
+  Math.ceil(18.5 * (height / 100) ** 2 * 10) / 10;
+/** Is a fat-loss plan reasonable? "under": already at or below the floor for this height;
+ * "low": the goal weight is below it; "" when fine. */
+export function cutProblem(weight, target, height) {
+  const floor = healthyFloor(height);
+  return weight <= floor ? "under" : target < floor ? "low" : "";
+}
+/** A starting goal weight for the chosen direction, until the player types one. */
+export function suggestTarget(weight, height, goal) {
+  const half = (x) => Math.round(x * 2) / 2;
+  return goal === "cut"
+    ? Math.max(half(weight * 0.93), Math.min(weight, healthyFloor(height)))
+    : goal === "gain"
+      ? half(weight * 1.06)
+      : weight;
+}
 /** Recommended intake band for the goal around the estimated daily burn (rounded to 50). */
 export function intakeRange(burn, goal, level = "beginner") {
   const r = (x) => Math.round(x / 50) * 50;
   const surplus = (LEVEL[level] ?? LEVEL.beginner).surplus;
   return goal === "cut"
-    ? [r(burn - 500), r(burn - 300)]
+    ? [Math.max(MIN_KCAL, r(burn - 500)), Math.max(MIN_KCAL, r(burn - 300))]
     : goal === "gain"
       ? [r(burn + surplus - 100), r(burn + surplus + 100)]
       : [r(burn - 100), r(burn + 100)];
@@ -720,6 +783,11 @@ export function weekMean(logs, end) {
     ? weights.reduce((a, b) => a + b.weight, 0) / weights.length
     : null;
 }
+/** What 14 days of weigh-ins and complete meal logs say about the calorie target, for the
+ * goal the player chose. Compares the 7-day average weight with the week before; the
+ * cut-offs are app rules: losing fat 0.25–1 % a week, holding within 0.5 %, gaining from
+ * 0.25 % (less when the pace planned for the player's training age is slower) to 0.5 %.
+ * "loss" is weight going down while the goal is to gain. */
 export function calorieReview(logs, meals, p, end) {
   const prior = shiftDay(end, -7),
     start = shiftDay(end, -13);
@@ -736,9 +804,24 @@ export function calorieReview(logs, meals, p, end) {
     return "adherence";
   const old = weekMean(logs, prior),
     change = (weekMean(logs, end) - old) / old;
+  if (p.goal === "cut")
+    return change < -0.01
+      ? "cutFast"
+      : change < -0.0025
+        ? "maintain"
+        : p.kcal - 100 < MIN_KCAL
+          ? "cutFloor"
+          : "cutStalled";
+  if (p.goal === "keep")
+    return change < -0.005
+      ? "keepDown"
+      : change > 0.005
+        ? "keepUp"
+        : "maintain";
+  const planned = (LEVEL[p.level] ?? LEVEL.beginner).gain / old;
   return change < 0
     ? "loss"
-    : change < 0.0025
+    : change < Math.min(0.0025, 0.7 * planned)
       ? "consider100"
       : change > 0.005
         ? "reviewWaist"
@@ -870,7 +953,7 @@ export function powerliftRecord(state, date, exercise) {
       !set.technique
     )
       continue;
-    const max = estimateMax(set.load, set.reps);
+    const max = estimateStrength(set.load, set.reps);
     const measured = weighIns.find((m) => m.date <= set.date);
     const weight = measured?.weight ?? state.profile?.weight;
     if (max === null || !(weight > 0)) continue;

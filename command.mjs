@@ -12,6 +12,7 @@ import {
   radarAxes,
   records,
   ring,
+  dateText,
 } from "./interface.mjs";
 import {
   activeProject,
@@ -19,7 +20,13 @@ import {
   presetTargets,
   priorityText,
 } from "./transformation.mjs";
-import { nutrition, readiness, withBaseline } from "./engine.mjs";
+import {
+  nutrition,
+  readiness,
+  withBaseline,
+  isTrainingMode,
+  QUEST_XP,
+} from "./engine.mjs";
 import { hunterProfile, PORTRAITS, BUILDS } from "./rank.mjs";
 import { exercises, loadText } from "./exercises.mjs";
 const SHADOW_ART = [
@@ -357,12 +364,17 @@ export function command(c) {
       today,
       done
         ? t("View today’s result", "ดูผลวันนี้")
-        : gated
-          ? t("Check in", "เช็กอิน")
-          : training
-            ? t("View workout", "ดูโปรแกรม")
-            : t("View plan", "ดูแผน"),
-      () => go(gated && !done ? "recovery" : "training"),
+        : c.resume && training
+          ? t("Resume workout", "ฝึกต่อ")
+          : gated
+            ? t("Check in", "เช็กอิน")
+            : training
+              ? t("View workout", "ดูโปรแกรม")
+              : t("View plan", "ดูแผน"),
+      () =>
+        !done && training && c.resume
+          ? c.resume()
+          : go(gated && !done ? "recovery" : "training"),
       "primary pill-cta",
     );
     icon(cta, "arrow");
@@ -402,17 +414,26 @@ export function command(c) {
   );
   const quests = node(left, "section", "", "quest-window");
   heading(quests, t("Daily quests", "ภารกิจประจำวัน"), "target");
+  // The reward shown is the one today's mission gives: 150 for a workout, 100 for rest.
+  const mission = onDate("quests")[0];
+  const lift =
+    day &&
+    isTrainingMode(day.plan.day) &&
+    ["ready", "reduce", "unknown"].includes(day.r.mode);
+  const missionXp = mission
+    ? QUEST_XP[mission.kind] / (mission.partial ? 2 : 1)
+    : QUEST_XP[lift ? "training" : "recovery"];
   const items = [
     [
       t("Training or recovery mission", "ฝึกหรือพักฟื้นตามแผน"),
-      100,
-      onDate("quests").length > 0,
+      missionXp,
+      Boolean(mission),
       "training",
     ],
     [
       t("Meet protein target", "รับโปรตีนตามเป้า"),
       50,
-      p && total.protein >= nutrition(p).protein,
+      target && total.protein >= target.protein,
       "food",
     ],
     [
@@ -522,11 +543,15 @@ export function statusHero(c, parent) {
         waist && shoulder ? (shoulder / waist).toFixed(2) : "—",
         ratio ? ratio.toFixed(2) : "—",
       ],
-      [t("Body weight", "น้ำหนักตัว"), now + " kg", (p.target ?? "—") + " kg"],
+      [
+        t("Body weight", "น้ำหนักตัว"),
+        now + t(" kg", " กก."),
+        (p.target ?? "—") + t(" kg", " กก."),
+      ],
       [
         t("Arm", "รอบแขน"),
-        arm ? arm + " cm" : "—",
-        armGoal ? armGoal.toFixed(1) + " cm" : "—",
+        arm ? arm + t(" cm", " ซม.") : "—",
+        armGoal ? armGoal.toFixed(1) + t(" cm", " ซม.") : "—",
       ],
     ];
   }
@@ -655,17 +680,19 @@ export function progressView(c) {
   trend(
     b,
     logs.map((x) => [x.date, x.weight]),
-    "kg",
+    t("kg", "กก."),
     t,
   );
   const h = node(main, "section", "", "panel");
   heading(h, t("Personal records", "สถิติส่วนตัว"), "status");
-  for (const r of records(state, date)) {
+  // Newest first; two years of training make hundreds, so the rest opens on demand.
+  const all = records(state, date);
+  const line = (parent, r) => {
     const e = exercises.find((x) => x.id === r.exercise);
     node(
-      h,
+      parent,
       "div",
-      r.date +
+      dateText(r.date, t) +
         " · " +
         (e ? t(e.name, e.nameTh) : r.exercise) +
         " · " +
@@ -674,8 +701,18 @@ export function progressView(c) {
         r.reps,
       "row",
     );
+  };
+  for (const r of all.slice(0, 10)) line(h, r);
+  if (all.length > 10) {
+    const rest = node(h, "details");
+    node(
+      rest,
+      "summary",
+      t("Older records", "สถิติก่อนหน้า") + " (" + (all.length - 10) + ")",
+    );
+    for (const r of all.slice(10)) line(rest, r);
   }
-  if (!records(state, date).length)
+  if (!all.length)
     node(
       h,
       "p",
@@ -692,12 +729,12 @@ export function progressView(c) {
     node(
       d,
       "div",
-      x.date +
+      dateText(x.date, t) +
         " · " +
         t(...c.reasons[x.mode]) +
         " · " +
         x.plan.minutes +
-        " min",
+        t(" min", " นาที"),
       "row",
     );
 }
@@ -746,12 +783,8 @@ export function trend(p, points, unit, t) {
   node(
     p,
     "small",
-    points[0].join(" · ") +
-      " " +
-      unit +
-      "   →   " +
-      points.at(-1).join(" · ") +
-      " " +
-      unit,
+    [points[0], points.at(-1)]
+      .map(([d, v]) => dateText(d, t) + " · " + v + " " + unit)
+      .join("   →   "),
   );
 }

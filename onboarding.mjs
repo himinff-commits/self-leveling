@@ -9,6 +9,10 @@ import {
   intakeRange,
   isoDay,
   withBaseline,
+  cutProblem,
+  healthyFloor,
+  suggestTarget,
+  MIN_KCAL,
 } from "./engine.mjs";
 import { refs, activeProject, rememberProject } from "./transformation.mjs";
 import { macroPicker } from "./macros.mjs";
@@ -18,6 +22,7 @@ import { crest, buildId } from "./interface.mjs";
 let step = 0;
 let manual = false;
 let introDone = false;
+/** @type {Record<string, any>} */
 const draft = {
   name: "",
   age: null,
@@ -38,6 +43,36 @@ const draft = {
   ref: "toji",
   lifts: {},
 };
+// Answers survive closing the app halfway through registration; removed once it is done.
+const DRAFT_KEY = "self-leveling-register";
+try {
+  const kept = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+  if (kept && typeof kept === "object") Object.assign(draft, kept);
+} catch {
+  /* nothing usable was kept: start empty */
+}
+function keepDraft(done = false) {
+  try {
+    if (done) localStorage.removeItem(DRAFT_KEY);
+    else localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    /* storage unavailable: the answers live until the app closes */
+  }
+}
+/** The draft as the calorie rules need it (every field is filled by the time they run). */
+const answers = () => /** @type {any} */ (draft);
+/** Where the app is running, when that decides whether records will still be there next
+ * time: "inapp" (the browser inside LINE, Instagram, Facebook), "iphone" (Safari, not yet
+ * on the home screen, which keeps its records apart from the icon's), or "". */
+function shakyHome() {
+  const ua = navigator.userAgent;
+  if (/\bLine\/|FBAN|FBAV|Instagram|TikTok|musical_ly/i.test(ua))
+    return "inapp";
+  const installed =
+    /** @type {any} */ (navigator).standalone === true ||
+    matchMedia("(display-mode: standalone)").matches;
+  return /iPhone|iPad|iPod/.test(ua) && !installed ? "iphone" : "";
+}
 
 /** True while the first-run flow should cover the app. */
 export function onboardingActive(state) {
@@ -90,6 +125,7 @@ export function renderOnboarding({
   toggleLang,
   restore,
   done,
+  explain = (e) => e.message,
 }) {
   document.getElementById("onboard")?.remove();
   if (!onboardingActive(state)) return;
@@ -117,13 +153,24 @@ export function renderOnboarding({
     el("span", dots, undefined, i === step ? "on" : "");
   const go = (n) => {
     step = n;
-    renderOnboarding({ state, t, commit, toggleLang, restore, done });
+    keepDraft();
+    renderOnboarding({ state, t, commit, toggleLang, restore, done, explain });
     root.remove();
   };
+  /** Copies this step's fields into the draft, so Back never loses what was typed. */
+  let keep = () => {};
   const nav = (next, label = t("Next", "ถัดไป"), check) => {
     const row = el("div", body, undefined, "ob-actions");
     if (step > 0)
-      button(row, t("Back", "ย้อนกลับ"), () => go(step - 1), "ob-ghost");
+      button(
+        row,
+        t("Back", "ย้อนกลับ"),
+        () => {
+          keep();
+          go(step - 1);
+        },
+        "ob-ghost",
+      );
     button(
       row,
       label,
@@ -167,6 +214,22 @@ export function renderOnboarding({
       t("Your records stay on this device.", "ข้อมูลทั้งหมดเก็บอยู่ในเครื่องนี้เท่านั้น"),
       "ob-center muted ob-small",
     );
+    const shaky = shakyHome();
+    if (shaky)
+      el(
+        "p",
+        body,
+        shaky === "inapp"
+          ? t(
+              "You are inside another app's browser. Open this link in Safari or Chrome first, or your records will not come with you.",
+              "ตอนนี้เปิดอยู่ในเบราว์เซอร์ของแอปอื่น เปิดลิงก์นี้ใน Safari หรือ Chrome ก่อน ไม่งั้นข้อมูลจะไม่ตามไป",
+            )
+          : t(
+              "On iPhone, add the app to the home screen first (Share, then Add to Home Screen) and open it from the icon. Records made here do not move to the icon.",
+              "บน iPhone ให้เพิ่มลงหน้าจอโฮมก่อน (กดแชร์ แล้วเลือก เพิ่มไปยังหน้าจอโฮม) แล้วเปิดจากไอคอน ข้อมูลที่กรอกตรงนี้จะไม่ย้ายไปที่ไอคอน",
+            ),
+        "ob-center ob-small ob-shaky",
+      );
     const choice = el("div", body, undefined, "ob-yesno");
     button(choice, t("Accept", "ยอมรับ"), () => go(1), "primary");
     const reply = el("p", body, "", "ob-center ob-small ob-refuse");
@@ -270,11 +333,11 @@ export function renderOnboarding({
       body,
       t(
         "Waist gives a better body-fat estimate for your rank.",
-        "ใส่รอบเอวแล้วแรงค์จะประเมินไขมันได้แม่นขึ้น",
+        "ใส่รอบเอวด้วย ค่าไขมันกับแรงก์จะแม่นขึ้น",
       ),
       "muted ob-small",
     );
-    nav(() => {
+    keep = () =>
       Object.assign(draft, {
         name: name.value.trim(),
         age: num(age),
@@ -283,10 +346,12 @@ export function renderOnboarding({
         weight: num(weight),
         waist: num(waist),
       });
-      draft.target ??= draft.weight;
-      // The preset projects are male characters; women start on a self-defined project.
-      if (draft.sex === "female" && draft.ref === "toji") draft.ref = "self";
-      draft.kcal = draft.fat = null;
+    nav(() => {
+      keep();
+      // The preset projects are male characters; women start on a self-defined project
+      // (until someone picks one, also after correcting this answer).
+      if (!draft.refPicked)
+        draft.ref = draft.sex === "female" ? "self" : "toji";
       go(2);
     });
   }
@@ -301,17 +366,21 @@ export function renderOnboarding({
     ]) {
       const b = button(goals, t(en, th), () => {
         draft.goal = k;
-        draft.kcal = draft.fat = null;
         for (const x of goals.children)
           x.setAttribute("aria-pressed", String(x === b));
+        if (!draft.targetTyped) target.value = String(suggested());
+        problem.textContent = "";
       });
       b.setAttribute("aria-pressed", String(draft.goal === k));
     }
     const g = el("div", body, undefined, "ob-grid");
+    // Follows the weight and the goal until the player types a number of their own.
+    const suggested = () =>
+      suggestTarget(draft.weight, draft.height, draft.goal);
     const target = field(
       g,
       t("Goal weight (kg)", "น้ำหนักเป้าหมาย (กก.)"),
-      draft.target,
+      draft.targetTyped ? draft.target : suggested(),
       {
         min: 30,
         max: 350,
@@ -338,13 +407,54 @@ export function renderOnboarding({
       ),
       "muted ob-small",
     );
-    nav(() => {
-      Object.assign(draft, {
-        target: num(target),
-        minutes: num(minutes),
-      });
-      go(3);
+    target.addEventListener("input", () => {
+      draft.targetTyped = target.value !== "";
+      problem.textContent = "";
     });
+    const problem = el("p", body, "", "danger ob-small");
+    problem.setAttribute("role", "alert");
+    keep = () =>
+      Object.assign(draft, { target: num(target), minutes: num(minutes) });
+    nav(
+      () => {
+        keep();
+        go(3);
+      },
+      undefined,
+      () => {
+        const to = num(target);
+        const floor = healthyFloor(draft.height);
+        const wrong =
+          draft.goal === "cut"
+            ? cutProblem(draft.weight, to, draft.height)
+            : "";
+        problem.textContent =
+          wrong === "under"
+            ? t(
+                "Your weight is already at the lowest healthy weight for your height (about " +
+                  floor +
+                  " kg), so the app will not plan fat loss. Choose Build muscle or Maintain.",
+                "น้ำหนักตอนนี้อยู่ที่เกณฑ์ต่ำสุดของส่วนสูงนี้แล้ว (ประมาณ " +
+                  floor +
+                  " กก.) แอปจะไม่วางแผนลดไขมันให้ เลือกเพิ่มกล้ามหรือรักษาน้ำหนักแทน",
+              )
+            : wrong === "low"
+              ? t(
+                  "That goal is below the healthy range for your height. The lowest goal the app plans for is " +
+                    floor +
+                    " kg.",
+                  "เป้าหมายนี้ต่ำกว่าเกณฑ์สุขภาพของส่วนสูงนี้ ตั้งต่ำสุดได้ " + floor + " กก.",
+                )
+              : (draft.goal === "cut" && to >= draft.weight) ||
+                  (draft.goal === "gain" && to <= draft.weight)
+                ? t(
+                    "Your goal weight points the other way from your goal. Change one of them.",
+                    "น้ำหนักเป้าหมายสวนทางกับเป้าหมายที่เลือก แก้อย่างใดอย่างหนึ่ง",
+                  )
+                : "";
+        return !problem.textContent;
+      },
+    );
   }
 
   if (step === 3) {
@@ -354,7 +464,6 @@ export function renderOnboarding({
       for (const [k, en, th, hintEn, hintTh] of options) {
         const b = button(row, "", () => {
           draft[key] = k;
-          draft.kcal = draft.fat = null;
           for (const x of row.children)
             x.setAttribute("aria-pressed", String(x === b));
         });
@@ -435,24 +544,42 @@ export function renderOnboarding({
     const updateDays = () => {
       dayNote.textContent = planNote[Math.min(7, Number(days.value))] ?? "";
     };
-    days.onchange = () => {
-      draft.kcal = draft.fat = null;
-      updateDays();
-    };
+    days.onchange = updateDays;
     updateDays();
     choose("level", t("How long have you trained?", "เล่นเวทมานานแค่ไหน"), [
       ["beginner", "Beginner", "มือใหม่", "under 1 year", "ไม่ถึง 1 ปี"],
       ["intermediate", "Intermediate", "กลาง", "1–3 years", "1–3 ปี"],
       ["advanced", "Advanced", "นาน", "3+ years", "3 ปีขึ้นไป"],
     ]);
-    nav(() => {
+    keep = () => {
       draft.days = Number(days.value);
+    };
+    nav(() => {
+      keep();
       go(4);
     });
   }
 
   if (step === 4) {
-    const s = suggestTargets(draft);
+    const s = suggestTargets(answers());
+    // New answers get a new suggestion; the same answers keep the calories typed here.
+    const basis = [
+      "age",
+      "sex",
+      "height",
+      "weight",
+      "target",
+      "goal",
+      "life",
+      "days",
+      "level",
+    ]
+      .map((k) => draft[k])
+      .join();
+    if (draft.basis !== basis) {
+      draft.kcal = draft.fat = null;
+      draft.basis = basis;
+    }
     draft.kcal ??= s.kcal;
     draft.fat ??= s.fat;
     el(
@@ -472,12 +599,22 @@ export function renderOnboarding({
     el(
       "strong",
       rec,
-      range[0].toLocaleString() +
-        "–" +
-        range[1].toLocaleString() +
+      (range[0] === range[1]
+        ? range[0].toLocaleString()
+        : range[0].toLocaleString() + "–" + range[1].toLocaleString()) +
         " " +
         t("kcal a day", "kcal ต่อวัน"),
     );
+    if (draft.goal === "cut" && range[0] === MIN_KCAL)
+      el(
+        "p",
+        rec,
+        t(
+          "1,200 is the lowest the app plans. To eat less than that, ask a doctor or dietitian first.",
+          "1,200 คือต่ำสุดที่แอปตั้งให้ ถ้าจะกินน้อยกว่านี้ ปรึกษาหมอหรือนักโภชนาการก่อน",
+        ),
+        "muted",
+      );
     const recKcal = el("span", rec, "", "ob-chosen");
     el(
       "p",
@@ -568,13 +705,15 @@ export function renderOnboarding({
           ? t(" · outside the recommended range", " · นอกช่วงที่แนะนำ")
           : t(" · within the range", " · อยู่ในช่วงที่แนะนำ"));
       const v = paceFromIntake(k, burn, draft.weight, draft.target);
+      // Holding weight: rounding the target to 50 kcal is not "moving away".
+      const steady = Math.abs(v.weekly) < (draft.goal === "keep" ? 0.11 : 0.02);
       const dir = v.weekly < 0 ? t("lose", "ลด") : t("gain", "ขึ้น");
       pace.textContent = plan.mismatch
         ? t(
             "Your goal weight points the other way from your goal. Go back and check both.",
             "น้ำหนักเป้าหมายสวนทางกับเป้าหมายที่เลือก ย้อนกลับไปเช็กอีกครั้ง",
           )
-        : Math.abs(v.weekly) < 0.02
+        : steady
           ? t(
               "At this intake your weight stays about the same.",
               "กินเท่านี้น้ำหนักจะคงที่ประมาณเดิม",
@@ -614,12 +753,20 @@ export function renderOnboarding({
                   : " ซึ่งสวนทางกับน้ำหนักเป้าหมาย"),
             ) +
             (v.aggressive
-              ? t(
-                  " Faster than usually advised: more muscle loss when cutting, more fat when gaining.",
-                  " เร็วกว่าที่แนะนำ ถ้าลดเร็วจะเสียกล้ามมากขึ้น ถ้าขึ้นเร็วจะได้ไขมันมากขึ้น",
-                )
+              ? v.weekly < 0
+                ? t(
+                    " Faster than usually advised: you lose more muscle.",
+                    " เร็วกว่าที่แนะนำ จะเสียกล้ามมากขึ้น",
+                  )
+                : t(
+                    " Faster than usually advised: more of it is fat.",
+                    " เร็วกว่าที่แนะนำ จะได้ไขมันมากขึ้น",
+                  )
               : "");
-      pace.classList.toggle("warn", v.aggressive || !v.weeks);
+      pace.classList.toggle(
+        "warn",
+        plan.mismatch || v.aggressive || !(v.weeks || steady),
+      );
       meals.textContent = t(
         "For example 3 meals of about " +
           Math.round(k / 3 / 10) * 10 +
@@ -670,15 +817,18 @@ export function renderOnboarding({
       "muted ob-small",
     );
     const error = el("p", body, "", "danger ob-small");
+    keep = () => {
+      const m = macros.get();
+      Object.assign(draft, {
+        kcal: num(kcal),
+        fat: m.fat,
+        macro: m.macro,
+        proteinPerKg: m.proteinPerKg,
+      });
+    };
     nav(
       () => {
-        const m = macros.get();
-        Object.assign(draft, {
-          kcal: num(kcal),
-          fat: m.fat,
-          macro: m.macro,
-          proteinPerKg: m.proteinPerKg,
-        });
+        keep();
         go(5);
       },
       t("Confirm", "ยืนยัน"),
@@ -699,10 +849,15 @@ export function renderOnboarding({
     el(
       "p",
       body,
-      t(
-        "Choose the physique you are building. Training days follow it.",
-        "เลือกหุ่นที่อยากเป็น ตารางฝึกจะเน้นตามนี้",
-      ),
+      draft.days > 0 && draft.days < 4
+        ? t(
+            "Choose the physique you are building. With 1–3 gym days you train the whole body; its focus muscles come in from 4 days.",
+            "เลือกหุ่นที่อยากเป็น เข้ายิม 1–3 วันจะได้ฝึกทั้งตัว จุดเน้นของหุ่นเริ่มเมื่อเข้ายิม 4 วันขึ้นไป",
+          )
+        : t(
+            "Choose the physique you are building. Training days follow it.",
+            "เลือกหุ่นที่อยากเป็น ตารางฝึกจะเน้นตามนี้",
+          ),
       "muted",
     );
     const grid = el("div", body, undefined, "ob-class");
@@ -717,6 +872,7 @@ export function renderOnboarding({
     for (const r of refs.filter((x) => x[0] !== "custom")) {
       const b = button(grid, "", () => {
         draft.ref = r[0];
+        draft.refPicked = true;
         for (const x of grid.children)
           x.setAttribute("aria-pressed", String(x === b));
       });
@@ -727,7 +883,11 @@ export function renderOnboarding({
           art[r[0]] +
           '.webp")';
       el("strong", b, r[0] === "self" ? t("Self-defined", "กำหนดเอง") : r[1]);
-      el("small", b, t(r[5], r[6]));
+      el(
+        "small",
+        b,
+        r[0] === "self" ? t("Your own goals", "ตั้งเป้าเอง") : t(r[5], r[6]),
+      );
     }
     nav(() => go(6));
   }
@@ -745,7 +905,7 @@ export function renderOnboarding({
     const g = el("div", body, undefined, "ob-grid");
     const lifts = [
       ["bench-press", t("Bench press 1RM (kg)", "เบนช์เพรส 1RM (กก.)"), 1, 500],
-      ["squat", t("Squat 1RM (kg)", "สควอท 1RM (กก.)"), 1, 500],
+      ["squat", t("Squat 1RM (kg)", "สควอต 1RM (กก.)"), 1, 500],
       ["deadlift", t("Deadlift 1RM (kg)", "เดดลิฟต์ 1RM (กก.)"), 1, 500],
       ["pull-up", t("Pull-ups (max reps)", "ดึงข้อ (ครั้ง)"), 1, 100],
     ].map(([id, label, min, max]) => [
@@ -757,13 +917,16 @@ export function renderOnboarding({
       }),
     ]);
     const error = el("p", body, "", "danger ob-small");
+    keep = () => {
+      for (const [id, i] of lifts) draft.lifts[id] = num(i);
+    };
     nav(
       async () => {
-        for (const [id, i] of lifts) draft.lifts[id] = num(i);
+        keep();
         try {
           await finish();
         } catch (e) {
-          error.textContent = e.message;
+          error.textContent = explain(e);
         }
       },
       t("Finish assessment", "ประเมินผล"),
@@ -791,7 +954,7 @@ export function renderOnboarding({
         target: draft.target,
         kcal: draft.kcal,
         fat: draft.fat,
-        activity: suggestTargets(draft).activity,
+        activity: suggestTargets(answers()).activity,
         budget: draft.budget,
         minutes: draft.minutes,
         increment: 2.5,
@@ -822,6 +985,7 @@ export function renderOnboarding({
         history: [],
       });
     });
+    keepDraft(true);
     reveal(next);
   }
 
@@ -857,7 +1021,7 @@ export function renderOnboarding({
       box,
       t(
         "Log real working sets to rise. Your baseline only sets the starting rank.",
-        "บันทึกเซตจริงเพื่อเลื่อนแรงค์ ค่าเริ่มต้นใช้กำหนดแรงค์แรกเท่านั้น",
+        "บันทึกเซตจริงเพื่อเลื่อนแรงก์ ค่าเริ่มต้นใช้กำหนดแรงก์แรกเท่านั้น",
       ),
       "ob-center ob-small muted",
     );

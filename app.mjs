@@ -10,6 +10,7 @@ import {
   records,
   metric,
   buildId,
+  dateText,
 } from "./interface.mjs";
 import { renderTransformation, activeProject } from "./transformation.mjs";
 import { renderOnboarding, skipOnboarding } from "./onboarding.mjs";
@@ -33,6 +34,7 @@ import {
   session,
   progression,
   nextLoad,
+  loadIsStale,
   shiftWeek,
   swapDays,
   missedQuest,
@@ -41,7 +43,10 @@ import {
   regionOf,
   itemRange,
   phaseRules,
-  estimateMax,
+  estimateStrength,
+  swapChoices,
+  cutProblem,
+  healthyFloor,
   volume,
   nutrition,
   calories,
@@ -78,7 +83,13 @@ import {
 } from "./rank.mjs";
 import { references } from "./evidence.mjs";
 import { evidenceTh, designTh, confidenceTh } from "./evidence-th.mjs";
-import { fresh, transact, validate } from "./storage.mjs";
+import {
+  fresh,
+  isMemoryOnly,
+  storedDocument,
+  transact,
+  validate,
+} from "./storage.mjs";
 const main = document.querySelector("main"),
   nav = document.querySelector("nav"),
   notice = document.querySelector("#message");
@@ -113,17 +124,18 @@ let collapsed = false,
 // Workout clock survives page changes and reloads during a session (per device, per day).
 const WORKOUT_KEY = "self-leveling-workout";
 /** Today's date, except while a workout that started yesterday is still running:
- * started less than 6 hours ago, at least one set logged that day, and that day's
- * training quest not yet claimed. Then the session keeps its date, so sets after
- * midnight stay in the same session. A stale marker (quest done, or no sets) is cleared. */
+ * started less than 6 hours ago with at least one set logged that day (or less than an
+ * hour ago, still warming up), and that day's training quest not yet claimed. Then the
+ * session keeps its date, so sets after midnight stay in the same session. A stale marker
+ * (quest done, or long past) is cleared. */
 function liveDate() {
   const today = isoDay();
   try {
     const v = JSON.parse(localStorage.getItem(WORKOUT_KEY) || "null");
     if (v && v.date < today) {
+      const logged = state?.sets?.some((s) => s.date === v.date);
       const running =
-        Date.now() - v.start < 6 * 3600e3 &&
-        state?.sets?.some((s) => s.date === v.date) &&
+        Date.now() - v.start < (logged ? 6 : 1) * 3600e3 &&
         !state?.quests?.some((q) => q.date === v.date && q.kind === "training");
       if (running) return v.date;
       localStorage.removeItem(WORKOUT_KEY);
@@ -167,7 +179,7 @@ function pauseWorkout() {
   if (!v || v.pausedAt) return;
   if (restUntil > Date.now()) {
     pausedRest = restUntil - Date.now();
-    restUntil = 0;
+    setRest(0);
   }
   writeClock({ ...v, pausedAt: Date.now() });
 }
@@ -181,7 +193,7 @@ function resumeWorkout(restoreRest = true) {
     start: v.start,
     paused: (v.paused ?? 0) + Date.now() - v.pausedAt,
   });
-  if (pausedRest && restoreRest) restUntil = Date.now() + pausedRest;
+  if (pausedRest && restoreRest) setRest(Date.now() + pausedRest);
   pausedRest = 0;
 }
 const elapsed = (ms) => {
@@ -222,6 +234,10 @@ const reasons = {
   recover: ["Recovery day based on your check-in", "พักฟื้นตามผลประเมิน"],
 };
 const langName = (e) => (state.lang === "th" ? e.nameTh : e.name);
+/** Amounts with their unit in the player's language. */
+const kg = (x) => x + t(" kg", " กก.");
+const min = (x) => x + t(" min", " นาที");
+const secs = (x) => x + t(" s", " วิ");
 function el(tag, parent, text, cls) {
   const n = document.createElement(tag);
   if (text !== undefined) n.textContent = text;
@@ -232,11 +248,17 @@ function el(tag, parent, text, cls) {
 function btn(p, label, fn, primary = false) {
   const b = el("button", p, label, primary ? "primary" : "");
   b.type = "button";
+  // One tap at a time: a second tap while the first is still being saved does nothing.
+  let busy = false;
   b.onclick = async () => {
+    if (busy) return;
+    busy = true;
     try {
       await fn();
     } catch (e) {
-      notice.textContent = e.message;
+      notice.textContent = saveError(e);
+    } finally {
+      busy = false;
     }
   };
   return b;
@@ -248,7 +270,21 @@ function box(parent, title, hero = false) {
 }
 const row = (p, s) => el("div", p, s, "row");
 const msg = (p, s) => el("p", p, s, "muted");
-const onDate = (key, d = date) => state[key].filter((x) => x.date === d);
+/** Records of one day. Indexed once per saved state (every save replaces the state
+ * object): XP and the streak ask for every day, and searching two years of records each
+ * time made saving slow. */
+let dayIndex = { of: null, days: {} };
+function onDate(key, d = date) {
+  if (dayIndex.of !== state) dayIndex = { of: state, days: {} };
+  let days = dayIndex.days[key];
+  if (!days) {
+    days = dayIndex.days[key] = new Map();
+    for (const x of state[key])
+      if (days.has(x.date)) days.get(x.date).push(x);
+      else days.set(x.date, [x]);
+  }
+  return days.get(d) ?? [];
+}
 function go(v) {
   page = v;
   previewDay = null;
@@ -292,13 +328,25 @@ function standingSwaps(s, d) {
     ...(s.swaps?.[d] || {}),
   };
 }
-/** Latest body weight logged on or before the viewed day, or null. */
-function loggedWeight() {
-  return (
-    [...state.measures]
-      .filter((m) => m.date <= date && Number.isFinite(m.weight))
-      .sort((a, b) => b.date.localeCompare(a.date))[0]?.weight ?? null
-  );
+/** Latest body weight logged on or before a day (the viewed one by default), or null. */
+let weighIns = { of: null, list: [] };
+function loggedWeight(d = date) {
+  if (weighIns.of !== state)
+    weighIns = {
+      of: state,
+      list: state.measures
+        .filter((m) => Number.isFinite(m.weight))
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    };
+  const { list } = weighIns;
+  let from = 0,
+    to = list.length;
+  while (from < to) {
+    const mid = (from + to) >> 1;
+    if (list[mid].date <= d) from = mid + 1;
+    else to = mid;
+  }
+  return list[from - 1]?.weight ?? null;
 }
 function currentWeight() {
   return loggedWeight() ?? state.profile.weight;
@@ -315,12 +363,20 @@ function totals(d) {
 }
 /** Day of the week, 0 = Monday. */
 const dayIdx = (d) => (new Date(d + "T12:00:00").getDay() + 6) % 7;
+/** Days that count as trained: the quest was claimed or, once the day is over, working
+ * sets were logged. Forgetting to press Finish is not a missed workout. */
+const realSet = (s) => !s.warmup && !s.pain && s.technique;
+const trainedOn = (d) =>
+  onDate("quests", d).some((q) => q.kind === "training") ||
+  (d < date && onDate("sets", d).some(realSet));
 /** The plan for a day as the streak sees it: a planned training day whose check-in said
- * not to train (low readiness or symptoms) counts as a recovery day — the app told the
- * player to rest, so it neither uses the shield nor breaks the streak. */
+ * not to train (low readiness or symptoms), or that ended with a set marked as pain,
+ * counts as a recovery day — the app told the player to rest, so it neither uses the
+ * shield nor breaks the streak. */
 function streakMode(iso, i) {
   const m = weekOfDate(state, iso)[i];
   if (!isTrainingMode(m)) return m;
+  if (onDate("sets", iso).some((s) => s.pain)) return "recovery";
   const check = onDate("recovery", iso)[0];
   return check &&
     !["ready", "reduce"].includes(readiness(check, state.recovery).mode)
@@ -335,12 +391,27 @@ function questStreak() {
       of: state,
       date,
       run: streak(
-        state.quests.map((q) => q.date),
+        [
+          ...state.quests.map((q) => q.date),
+          ...state.sets
+            .filter((s) => s.date < date && realSet(s))
+            .map((s) => s.date),
+        ],
         streakMode,
         date,
       ),
     };
   return streakCache.run;
+}
+/** Calorie and protein target on day `d`. Changing the target later must not change which
+ * past days met it, so older targets are kept in `oldTargets` with their last day. */
+function targetOn(d) {
+  const old = state.oldTargets?.find((x) => x.to >= d);
+  const { kcal, proteinPerKg, weight } = old ?? state.profile;
+  return {
+    kcal,
+    protein: Math.round((loggedWeight(d) ?? weight) * (proteinPerKg ?? 2.05)),
+  };
 }
 function xp(from = "", to = "9999") {
   const { bonus } = questStreak();
@@ -356,19 +427,19 @@ function xp(from = "", to = "9999") {
       .map((d) => {
         const sum = totals(d);
         const quest = onDate("quests", d)[0];
+        const goal = targetOn(d);
         return {
           done: Boolean(quest),
           kind: quest?.kind,
           partial: quest?.partial === true,
-          bonus: bonus[d] ?? 0,
+          bonus: quest ? (bonus[d] ?? 0) : 0,
           side: onDate("sides", d).reduce(
             (a, x) => a + (SIDE_QUESTS[x.kind]?.xp ?? 0),
             0,
           ),
           measure: onDate("measures", d).length > 0,
-          protein: sum.protein >= nutrition(state.profile).protein,
-          calorie:
-            Math.abs(sum.kcal - state.profile.kcal) <= state.profile.kcal * 0.1,
+          protein: sum.protein >= goal.protein,
+          calorie: Math.abs(sum.kcal - goal.kcal) <= goal.kcal * 0.1,
         };
       }),
   );
@@ -377,8 +448,36 @@ const hunterRank = () =>
   state.profile
     ? hunterProfile(withBaseline(state, date), date, currentWeight())?.rank
     : null;
+/** An error whose message is already written for the player. */
+class PlainError extends Error {}
 function saveError(err) {
   const m = String(err?.message || err);
+  if (err instanceof PlainError) return m;
+  if (err?.name === "StorageError")
+    return t(
+      "Not saved: this phone would not open the app's storage. Close the app and open it again.",
+      "ยังไม่ได้บันทึก: เครื่องเปิดที่เก็บข้อมูลของแอปไม่ได้ ลองปิดแอปแล้วเปิดใหม่",
+    );
+  if (err?.name === "QuotaExceededError" || /quota/i.test(m))
+    return t(
+      "Not saved: this phone is out of storage. Free some space, then try again.",
+      "ยังไม่ได้บันทึก: พื้นที่ในเครื่องเต็ม ลบไฟล์ที่ไม่ใช้แล้วลองใหม่",
+    );
+  if (["InvalidStateError", "UnknownError"].includes(err?.name))
+    return t(
+      "Not saved: the connection to this phone's storage dropped. Try again.",
+      "ยังไม่ได้บันทึก: การเชื่อมต่อกับที่เก็บข้อมูลในเครื่องหลุด ลองอีกครั้ง",
+    );
+  if (/meals record/i.test(m))
+    return t(
+      "Could not save: give the meal a name and check its numbers.",
+      "บันทึกไม่ได้: ใส่ชื่ออาหาร แล้วเช็กตัวเลขอีกที",
+    );
+  if (/(sets|recovery|measures|quests) record/i.test(m))
+    return t(
+      "Could not save: one of the numbers is outside the range the app accepts.",
+      "บันทึกไม่ได้: มีตัวเลขที่อยู่นอกช่วงที่แอปรับได้",
+    );
   if (/weekly schedule/i.test(m))
     return t(
       "Could not save: pick a session for all seven days.",
@@ -391,8 +490,65 @@ function saveError(err) {
     );
   return t("Could not save: ", "บันทึกไม่ได้: ") + m;
 }
-/** In-app SYSTEM window that asks before a quest is marked done. */
-/** SYSTEM confirmation window. With `safe`, the highlighted, focused button is the
+/** A choice that could not be saved: draw the page again from what is stored, and say so. */
+function notSaved(err) {
+  render();
+  notice.textContent = saveError(err);
+}
+/** Android's back button (and the edge swipe on iPhone): close the window on top, then the
+ * menu, then leave the workout or the page, and only from Home the app. One spare history
+ * entry stands for "there is something to go back from". */
+let backArmed = Boolean(history.state?.inside);
+if (!history.state) history.replaceState({ base: true }, "");
+function armBack() {
+  if (backArmed) return;
+  if (page === "home" && !drawerOpen && !openWindows.length) return;
+  backArmed = true;
+  history.pushState({ inside: true }, "");
+}
+addEventListener("popstate", (e) => {
+  // Only a step back to the start; a jump link ("Skip to content") also fires this.
+  if (!e.state?.base) return;
+  backArmed = false;
+  if (openWindows.length) openWindows.at(-1).dismiss();
+  else if (drawerOpen) {
+    drawerOpen = false;
+    render();
+  } else if (focusMission) document.getElementById("exit-focus")?.click();
+  else if (page !== "home") go("home");
+  armBack();
+});
+/** Windows on screen, last one on top. */
+const openWindows = [];
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") openWindows.at(-1)?.dismiss();
+});
+/** Make `back` a real modal: the page behind cannot be reached (keyboard, screen reader),
+ * Escape closes only the top window, and focus returns to where it was. Returns the
+ * function that takes the window down; `dismiss` is what Escape and the backdrop do. */
+function asWindow(back, dismiss) {
+  const opener = /** @type {HTMLElement | null} */ (document.activeElement);
+  const behind = [.../** @type {any} */ (document.body.children)].filter(
+    (x) => x !== back && !x.inert,
+  );
+  for (const x of behind) x.inert = true;
+  const own = { dismiss };
+  openWindows.push(own);
+  armBack();
+  // The second tap of a double tap on the button that opened the window is not "close".
+  const openedAt = performance.now();
+  back.onclick = (e) => {
+    if (e.target === back && performance.now() - openedAt > 400) dismiss();
+  };
+  return () => {
+    openWindows.splice(openWindows.indexOf(own), 1);
+    for (const x of behind) x.inert = false;
+    back.remove();
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  };
+}
+/** In-app SYSTEM window that asks before a quest is marked done.
+ * SYSTEM confirmation window. With `safe`, the highlighted, focused button is the
  * one that keeps things as they are (`cancelLabel`), so a stray tap cannot confirm. */
 function systemConfirm(title, body, okLabel, safe = false, cancelLabel = "") {
   return new Promise((resolve) => {
@@ -407,14 +563,10 @@ function systemConfirm(title, body, okLabel, safe = false, cancelLabel = "") {
     if (body) el("p", win, body, "muted");
     const row2 = el("div", win, undefined, "sys-actions");
     const done = (v) => {
-      back.remove();
-      document.removeEventListener("keydown", key);
+      takeDown();
       resolve(v);
     };
-    const key = (e) => {
-      if (e.key === "Escape") done(false);
-    };
-    document.addEventListener("keydown", key);
+    const takeDown = asWindow(back, () => done(false));
     const no = el(
       "button",
       row2,
@@ -431,9 +583,6 @@ function systemConfirm(title, body, okLabel, safe = false, cancelLabel = "") {
     );
     yes.type = "button";
     yes.onclick = () => done(true);
-    back.onclick = (e) => {
-      if (e.target === back) done(false);
-    };
     (safe ? no : yes).focus();
   });
 }
@@ -524,15 +673,26 @@ function xpBurst(before, after) {
   };
   requestAnimationFrame(step);
 }
-async function save(fn) {
-  const previous = state.profile ? xp() : null;
+/** Records that can earn XP. A changed setting or a restored backup is not a reward. */
+const earning = (s) =>
+  s.quests.length + s.meals.length + s.measures.length + s.recovery.length;
+/** @param {(s: any) => any} fn @param {{ quiet?: boolean }} [o] quiet: no reward effects */
+async function save(fn, { quiet = false } = {}) {
+  const previous = !quiet && state.profile ? xp() : null;
   const previousRank = hunterRank();
+  const had = earning(state);
   state = await transact(fn);
+  if (earning(state) <= had) quiet = true;
   if (!state.profile && !["library", "science", "home"].includes(page))
     page = "settings";
   render();
-  notice.textContent = t("Saved on this device.", "บันทึกบนอุปกรณ์แล้ว");
-  if (state.effects !== false && previous && state.profile) {
+  notice.textContent = isMemoryOnly()
+    ? t(
+        "Not kept: this browser blocks storage, so records are lost when you close it.",
+        "เก็บไม่ได้: เบราว์เซอร์นี้ปิดการเก็บข้อมูล ปิดหน้านี้แล้วข้อมูลจะหาย",
+      )
+    : t("Saved on this device.", "บันทึกบนอุปกรณ์แล้ว");
+  if (state.effects !== false && previous && !quiet && state.profile) {
     const now = xp();
     if (now.xp > previous.xp) {
       notice.textContent =
@@ -595,6 +755,7 @@ function record(key, data, unique = false) {
           standingSwaps(s, date),
           s.phase?.level || 0,
           activeProject(s).ref,
+          deloadActive(s.deload, date),
         ),
       });
     }
@@ -627,6 +788,60 @@ function record(key, data, unique = false) {
     }
   });
 }
+/** Remove one logged entry (a set or a meal typed wrong), after asking. */
+async function removeEntry(key, entry, label) {
+  if (
+    await systemConfirm(
+      t("Delete this entry?", "ลบรายการนี้?"),
+      label,
+      t("Delete", "ลบ"),
+      true,
+      t("Keep it", "เก็บไว้"),
+    )
+  )
+    await save(
+      (s) => {
+        s[key] = s[key].filter((x) => x.id !== entry.id);
+      },
+      { quiet: true },
+    );
+}
+const setText = (s) => t(...loadText(s.exercise, s.load)) + " × " + s.reps;
+/** A row for a logged entry with its delete button. */
+function entryRow(p, key, entry, text) {
+  const line = row(p, text);
+  line.classList.add("entry-row");
+  btn(line, t("Delete", "ลบ"), () =>
+    removeEntry(key, entry, text),
+  ).setAttribute("aria-label", t("Delete ", "ลบ ") + text);
+}
+/** A load far above anything done before is usually a slip (425 for 42.5), and it would
+ * set the rank, the records and next week's warm-up: ask once before keeping it. */
+async function loadLooksRight(id, load) {
+  const past = state.sets.filter((s) => s.exercise === id && realSet(s));
+  const best = Math.max(
+    0,
+    ...past.map((s) => s.load),
+    BASELINE_LIFTS[id] === "kg" ? (state.baseline?.lifts[id] ?? 0) : 0,
+  );
+  const limit = best ? Math.max(best * 1.5, best + 20) : 3 * currentWeight();
+  if (load <= limit) return true;
+  return systemConfirm(
+    t("Is " + load + " kg right?", load + " กก. ถูกไหม?"),
+    best
+      ? t(
+          "The heaviest you have logged for this exercise is " + best + " kg.",
+          "ท่านี้ที่เคยบันทึกหนักสุดคือ " + best + " กก.",
+        )
+      : t(
+          "That is more than three times your body weight.",
+          "มากกว่า 3 เท่าของน้ำหนักตัว",
+        ),
+    t("Yes, save it", "ถูกแล้ว บันทึก"),
+    true,
+    t("Fix it", "กลับไปแก้"),
+  );
+}
 function form(p, title, submit, buttonText) {
   const b = box(p, title),
     f = el("form", b),
@@ -637,6 +852,8 @@ function form(p, title, submit, buttonText) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     sub.disabled = true;
+    // Being saved: the redraw that follows must not put these values back.
+    f.dataset.sent = "1";
     const data = {};
     for (const i of f.elements) {
       if (!i.name) continue;
@@ -650,8 +867,9 @@ function form(p, title, submit, buttonText) {
             : i.value;
     }
     try {
-      await submit(data);
+      if ((await submit(data)) === false) delete f.dataset.sent;
     } catch (err) {
+      delete f.dataset.sent;
       notice.textContent = saveError(err);
     } finally {
       sub.disabled = false;
@@ -744,8 +962,19 @@ function uiContext() {
     phaseNames,
     reasons,
     save,
+    explain: saveError,
     reportFor,
     planFor,
+    /** Back to the set, when today's workout is running or paused; otherwise null. */
+    resume:
+      state.profile && workoutStart() && !onDate("quests").length
+        ? () => {
+            go("training");
+            resumeWorkout();
+            focusMission = true;
+            render();
+          }
+        : null,
   };
 }
 const BACKUP_KEY = "self-leveling-backup";
@@ -827,28 +1056,46 @@ const lastBackup = () => {
     return "";
   }
 };
+/** Give the player a file: the share sheet where there is one, else a download. Resolves to
+ * false when it was cancelled or, for a download, when the player says no file arrived
+ * (browsers inside LINE and Instagram drop downloads without a word). */
+async function handOver(text, name) {
+  const blob = new Blob([text], { type: "application/json" });
+  const file = new File([blob], name, { type: "application/json" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return true;
+    } catch (e) {
+      if (/** @type {Error} */ (e)?.name === "AbortError") return false;
+      throw e;
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return systemConfirm(
+    t("Did the backup file arrive?", "ได้ไฟล์สำรองแล้วหรือยัง"),
+    t(
+      "Look for " +
+        name +
+        " in your downloads. If nothing came, open this page in Safari or Chrome and try again.",
+      "ดูไฟล์ " +
+        name +
+        " ในที่ดาวน์โหลด ถ้าไม่มี ให้เปิดหน้านี้ใน Safari หรือ Chrome แล้วลองใหม่",
+    ),
+    t("Yes, I have it", "ได้แล้ว"),
+    false,
+    t("No file", "ไม่มีไฟล์"),
+  );
+}
 /** Save a JSON backup. On iPhone the share sheet offers "Save to Files"; elsewhere it
  * downloads. Records the date so the reminder can count days since the last one. */
 async function exportBackup() {
   const name = "self-leveling-" + date + ".backup.json";
-  const blob = new Blob([JSON.stringify(state, null, 2)], {
-    type: "application/json",
-  });
-  const file = new File([blob], name, { type: "application/json" });
-  try {
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: name });
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }
-  } catch (e) {
-    if (/** @type {Error} */ (e)?.name === "AbortError") return; // share cancelled
-    throw e;
-  }
+  if (!(await handOver(JSON.stringify(state), name))) return;
   try {
     localStorage.setItem(BACKUP_KEY, isoDay());
   } catch {
@@ -884,7 +1131,57 @@ const daysBetween = (a, b) =>
   Math.round(
     (Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5,
   );
+/** Typed but unsaved form values, so redrawing the same page (a switch, another form's
+ * Save, the language button) does not throw them away. */
+let drawnPage = "";
+const formKey = (f) =>
+  f.dataset.key ??
+  [...f.elements]
+    .map((i) => i.name)
+    .filter(Boolean)
+    .join();
+main.addEventListener("input", (e) => {
+  const i = /** @type {HTMLInputElement} */ (e.target);
+  if (i.name && i.form) i.dataset.typed = "1";
+});
+function typedFields() {
+  return [...main.querySelectorAll("form")].flatMap((f, at) =>
+    f.dataset.sent
+      ? []
+      : [.../** @type {any} */ (f.elements)]
+          .filter((i) => i.name && i.dataset.typed && i.type !== "file")
+          .map((i) => ({
+            at,
+            key: formKey(f),
+            name: i.name,
+            value: i.type === "checkbox" ? i.checked : i.value,
+          })),
+  );
+}
+function putBackTyped(fields) {
+  const forms = main.querySelectorAll("form");
+  for (const { at, key, name, value } of fields) {
+    const f = forms[at];
+    const i = f && formKey(f) === key ? f.elements.namedItem(name) : null;
+    if (!(i instanceof HTMLInputElement || i instanceof HTMLSelectElement))
+      continue;
+    if (typeof value === "boolean")
+      /** @type {HTMLInputElement} */ (i).checked = value;
+    else i.value = value;
+    i.dataset.typed = "1";
+    i.dispatchEvent(new Event("input", { bubbles: true }));
+    i.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
 function render() {
+  const typed = drawnPage === page ? typedFields() : [];
+  drawnPage = page;
+  draw();
+  if (typed.length) putBackTyped(typed);
+  watchRest();
+  armBack();
+}
+function draw() {
   clearInterval(ticker);
   clearInterval(workoutTicker);
   clearInterval(restTicker);
@@ -919,6 +1216,7 @@ function render() {
       }),
     restore: restoreBackup,
     done: (next) => go(next),
+    explain: saveError,
   });
   by("language").textContent = t("ไทย", "English");
   by("connection").textContent = t("LOCAL SYSTEM", "ระบบในเครื่อง");
@@ -1009,6 +1307,7 @@ function render() {
   el("h1", group, t(...titles[page]));
   if (["home", "training"].includes(page) && !focusMission) {
     backupReminder();
+    openSessionCard(main);
     missedQuestCard(main);
   }
   if (
@@ -1055,7 +1354,7 @@ function recovery() {
   );
   gauge.classList.toggle("danger", info.mode === "stop");
   for (const [label, value] of [
-    [t("Sleep", "เวลานอน"), now ? now.sleep + " h" : "—"],
+    [t("Sleep", "เวลานอน"), now ? now.sleep + t(" h", " ชม.") : "—"],
     [t("Energy", "พลังงาน"), now ? now.energy + "/10" : "—"],
     [t("Stress", "ความเครียด"), now ? now.stress + "/10" : "—"],
     [t("Soreness", "ปวดเมื่อย"), now ? now.soreness + "/10" : "—"],
@@ -1077,7 +1376,7 @@ function recovery() {
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(-14)
       .map((x) => [x.date, x.sleep]),
-    "h",
+    t("h", "ชม."),
     t,
   );
 
@@ -1178,9 +1477,7 @@ function library() {
         ],
         [
           t("Alternatives", "ท่าทดแทน"),
-          e.substitutions
-            .map((id) => langName(exercises.find((x) => x.id === id)))
-            .join(", ") ||
+          e.substitutions.map(nameOf).join(", ") ||
             t(e.substitutionsText, e.substitutionsTextTh) ||
             "—",
         ],
@@ -1194,8 +1491,8 @@ function library() {
           " " +
           (e.unit === "seconds" ? t("seconds", "วินาที") : t("reps", "ครั้ง")) +
           " · " +
-          e.rest +
-          " s",
+          t("rest ", "พัก ") +
+          secs(e.rest),
       );
     }
     if (!list.children.length)
@@ -1207,6 +1504,41 @@ function library() {
 }
 let restUntil = 0,
   restTicker;
+/** When the rest ends. Also kept on the device: phones drop web apps between sets, and
+ * the countdown has to be there when the app is opened again. */
+const REST_KEY = "self-leveling-rest";
+function setRest(until) {
+  restUntil = until;
+  try {
+    if (until) localStorage.setItem(REST_KEY, String(until));
+    else localStorage.removeItem(REST_KEY);
+  } catch {
+    /* storage unavailable: the countdown lives in memory only */
+  }
+}
+/** Counts the rest on whatever is on screen (rest card, preview, another page) and gives
+ * the signal once when it ends. */
+function watchRest() {
+  clearInterval(restTicker);
+  if (restUntil <= Date.now()) return;
+  const tick = () => {
+    const left = restUntil - Date.now();
+    if (left > 0) {
+      for (const out of document.querySelectorAll(".rest-left"))
+        out.textContent = elapsed(left);
+      return;
+    }
+    clearInterval(restTicker);
+    setRest(0);
+    navigator.vibrate?.(200);
+    restBeep();
+    // Only the card that was counting is redrawn; a preview or another page stays put.
+    if (document.querySelector(".rest-phase")) render();
+    else document.querySelector(".rest-note")?.remove();
+  };
+  tick();
+  restTicker = setInterval(tick, 250);
+}
 /** Close today's training quest; an early finish earns half the reward. */
 async function finishWorkout(complete) {
   const reward = complete ? QUEST_XP.training : QUEST_XP.training / 2;
@@ -1230,11 +1562,13 @@ async function finishWorkout(complete) {
   )
     return;
   const started = workoutStart();
+  // Never negative: the phone's clock can be set back during a workout.
   const minutes = started
-    ? Math.min(600, Math.round(workoutMs() / 60000))
+    ? Math.min(600, Math.max(0, Math.round(workoutMs() / 60000)))
     : undefined;
+  const day = date;
   focusMission = false;
-  restUntil = 0;
+  setRest(0);
   setWorkoutStart(null);
   await record(
     "quests",
@@ -1249,35 +1583,75 @@ async function finishWorkout(complete) {
   const afterBurst = () =>
     document.querySelector(".xp-burst")
       ? setTimeout(afterBurst, 200)
-      : showReport(date, weekEndCheck);
+      : showReport(day, () => {
+          weekEndCheck(day);
+          newDay();
+        });
   setTimeout(afterBurst, 100);
 }
-/** Session report (option C): grade, XP, volume and RIR, records, progress counts,
- * every exercise against last time, and next-time loads. Rebuilt from logged sets. */
-/** Plan and readiness for any date. Past dates use that day's check-in and swaps; if the
- * plan cannot be rebuilt (schedule changed since), the logged exercises stand in for it. */
+/** A session finished after midnight kept its own date; from here on it is the new day. */
+function newDay() {
+  if (date === liveDate()) return;
+  date = liveDate();
+  render();
+}
+/** The plan a past day was done with, as kept when its quest was claimed (or at that day's
+ * check-in), or null. Plans kept before light weeks were recorded in them are not used for
+ * a light week. */
+function keptPlan(d) {
+  const kept = (state.decisions ?? []).filter(
+    (x) => x.date === d && x.plan.items?.length,
+  );
+  const plan = (kept.findLast((x) => x.trigger === "quests") ?? kept.at(-1))
+    ?.plan;
+  return !plan || (!plan.deload && deloadActive(state.deload, d))
+    ? null
+    : structuredClone(plan);
+}
+/** Days that were easier on purpose: a light week, or fewer sets after the check-in. They
+ * are neither graded nor used to judge the sessions after them. */
+let easyCache = { of: null, days: new Set() };
+function easyDay(d) {
+  if (easyCache.of !== state) {
+    const days = new Set();
+    for (const x of state.decisions ?? []) if (x.plan.deload) days.add(x.date);
+    for (const r of state.recovery)
+      if (readiness(r, state.recovery).mode === "reduce") days.add(r.date);
+    easyCache = { of: state, days };
+  }
+  return easyCache.days.has(d) || deloadActive(state.deload, d);
+}
+/** Plan and readiness for any date. A past date uses the plan it was done with, so a new
+ * phase, project or schedule never changes an old report; without one the plan is rebuilt
+ * from that day's check-in and swaps, and if that gives nothing the logged exercises
+ * stand in for it. */
 function planFor(d) {
   if (d === date) return context();
   const r = onDate("sets", d).some((s) => s.pain)
     ? { mode: "stop", score: null }
     : readiness(onDate("recovery", d)[0], state.recovery);
-  const plan = session(
-    d,
-    state.profile.minutes,
-    r,
-    exercises,
-    weekOfDate(state, d),
-    standingSwaps(state, d),
-    state.phase?.level || 0,
-    activeProject(state).ref,
-    deloadActive(state.deload, d),
-  );
-  const work = onDate("sets", d).filter(
-    (s) => !s.warmup && s.technique && !s.pain,
-  );
+  const plan =
+    keptPlan(d) ??
+    session(
+      d,
+      state.profile.minutes,
+      r,
+      exercises,
+      weekOfDate(state, d),
+      standingSwaps(state, d),
+      // Before the current phase started, the one below it was in force.
+      Math.max(
+        0,
+        (state.phase?.level || 0) - (d < (state.phase?.since ?? "") ? 1 : 0),
+      ),
+      activeProject(state).ref,
+      deloadActive(state.deload, d),
+    );
+  const work = onDate("sets", d).filter(realSet);
   if (!plan.items.length && work.length) {
-    // Sets logged off-schedule (e.g. on a recovery day): an "extra session".
-    plan.extra = true;
+    // Sets logged off-schedule (e.g. on a recovery day): an "extra session". A planned
+    // session that stopped because of pain keeps its name.
+    plan.extra = !isTrainingMode(plan.day);
     const ids = [...new Set(work.map((s) => s.exercise))];
     plan.items = ids.map((id) => ({
       id,
@@ -1288,8 +1662,8 @@ function planFor(d) {
   }
   return { r, plan };
 }
-/** Report for a date with logged training, or null. */
-/** Session reports are pure functions of the records: cached until the state changes. */
+/** Report for a date with logged training, or null: grade, XP, volume and RIR, records,
+ * progress counts, every exercise against last time, and next-time loads. Session reports are pure functions of the records: cached until the state changes. */
 let reportCache = { of: null, date: "", map: new Map() };
 function reportFor(d) {
   if (reportCache.of !== state || reportCache.date !== date)
@@ -1311,29 +1685,30 @@ function buildReport(d) {
       plan,
       sets: state.sets,
       library: exercises,
-      bodyweight: currentWeight(),
+      bodyweight: loggedWeight(d) ?? state.profile.weight,
       level: state.profile.level,
       readiness: r,
       increment: state.profile.increment,
       minutes: quest?.minutes,
       deload: plan.deload,
+      reduced: r.mode === "reduce",
+      skip: easyDay,
     }),
   };
 }
 const sessionName = (plan) =>
   plan.extra ? t("Extra session", "ฝึกนอกตาราง") : t(...days[plan.day]);
-const dayLabel = (d) =>
-  new Date(d + "T12:00:00").toLocaleDateString(
-    state.lang === "th" ? "th-TH" : "en-GB",
-    { weekday: "short", day: "numeric", month: "short" },
-  );
+const dayLabel = (d) => dateText(d, t);
 function showReport(d = date, onClose = () => {}) {
   const found = reportFor(typeof d === "string" ? d : date);
   if (!found) return;
   const { plan, quest, rep } = found;
   d = rep.date;
-  const name = (id) => langName(exercises.find((e) => e.id === id));
   const pct = (x) => (x >= 0 ? "+" : "") + Math.round(x * 1000) / 10 + " %";
+  const lifted = ({ id, best }) =>
+    setText({ exercise: id, load: best.load, reps: best.reps });
+  // A light week or a shorter day is meant to come out lower: nothing "dropped".
+  const easier = rep.deload || rep.reduced;
   const back = el("div", document.body, undefined, "sys-modal");
   const win = el("div", back, undefined, "sys-window report-window");
   win.setAttribute("role", "dialog");
@@ -1357,7 +1732,7 @@ function showReport(d = date, onClose = () => {}) {
     "p",
     head,
     (xp ? "+" + xp + " XP" : t("Not finished", "ยังไม่กดจบ")) +
-      (rep.minutes ? " · " + rep.minutes + " min" : "") +
+      (rep.minutes ? " · " + min(rep.minutes) : "") +
       " · " +
       rep.done +
       "/" +
@@ -1378,31 +1753,39 @@ function showReport(d = date, onClose = () => {}) {
           "Light week: no grade. Easier sessions help you recover for the next block.",
           "สัปดาห์เบา: ไม่คิดเกรด เซสชันเบาช่วยให้ฟื้นตัวก่อนช่วงถัดไป",
         )
-      : rep.baseline
+      : rep.reduced
         ? t(
-            "First time with these exercises: today is your starting point.",
-            "ครั้งแรกของท่าชุดนี้ วันนี้คือจุดเริ่มต้น",
+            "Shorter day set by your check-in: no grade.",
+            "วันนี้ลดเซตตามผลเช็กอิน จึงไม่คิดเกรด",
           )
-        : {
-            S: t(
-              "Much faster than planned for your training age.",
-              "พัฒนาเร็วกว่าที่ควรสำหรับระดับคุณมาก",
+        : rep.baseline
+          ? t(
+              "First time with these exercises: today is your starting point.",
+              "ครั้งแรกของท่าชุดนี้ วันนี้คือจุดเริ่มต้น",
+            )
+          : {
+              S: t(
+                "Much faster than planned for your training age.",
+                "พัฒนาเร็วกว่าที่ควรสำหรับระดับคุณมาก",
+              ),
+              A: t("On pace or better.", "พัฒนาตามแผนหรือดีกว่า"),
+              B: t(
+                "Completed, but most lifts held steady.",
+                "ทำครบ แต่ส่วนใหญ่ยังเท่าเดิม",
+              ),
+              C:
+                rep.done < rep.planned
+                  ? t(
+                      "Not every planned set was done.",
+                      "ยังเล่นไม่ครบทุกเซตตามแผน",
+                    )
+                  : t("Several lifts dropped.", "หลายท่าทำได้น้อยลง"),
+            }[rep.grade] +
+            " " +
+            t(
+              "Expected pace: about +" + pace + " % estimated 1RM per week.",
+              "เป้าปกติ: 1RM ประมาณ +" + pace + " % ต่อสัปดาห์",
             ),
-            A: t("On pace or better.", "พัฒนาตามแผนหรือดีกว่า"),
-            B: t(
-              "Completed, but most lifts held steady.",
-              "ทำครบ แต่ส่วนใหญ่ยังเท่าเดิม",
-            ),
-            C: t(
-              "Incomplete, or several lifts dropped.",
-              "ยังไม่ครบ หรือหลายท่าลดลง",
-            ),
-          }[rep.grade] +
-          " " +
-          t(
-            "Expected pace: about +" + pace + " % estimated 1RM per week.",
-            "เป้าปกติ: 1RM ประมาณ +" + pace + " % ต่อสัปดาห์",
-          ),
     "report-note",
   );
   const tiles = el("div", win, undefined, "report-tiles");
@@ -1414,11 +1797,17 @@ function showReport(d = date, onClose = () => {}) {
   };
   tile(
     t("Volume", "ปริมาณรวม"),
-    rep.volume.toLocaleString() + " kg",
-    rep.volumeChange === null
-      ? t("first time", "ครั้งแรก")
-      : pct(rep.volumeChange) + " " + t("vs last", "จากครั้งก่อน"),
-    rep.volumeChange === null ? "" : rep.volumeChange >= 0 ? "up" : "down",
+    kg(rep.volume.toLocaleString()),
+    easier
+      ? t("fewer sets, as planned", "เซตน้อยลงตามแผน")
+      : rep.volumeChange === null
+        ? t("first time", "ครั้งแรก")
+        : pct(rep.volumeChange) + " " + t("vs last", "จากครั้งก่อน"),
+    easier || rep.volumeChange === null
+      ? ""
+      : rep.volumeChange >= 0
+        ? "up"
+        : "down",
   );
   tile(
     t("Average RIR", "RIR เฉลี่ย"),
@@ -1440,13 +1829,7 @@ function showReport(d = date, onClose = () => {}) {
     el(
       "p",
       win,
-      "★ " +
-        t("New record: ", "สถิติใหม่: ") +
-        name(p.id) +
-        " " +
-        p.best.load +
-        " kg × " +
-        p.best.reps,
+      "★ " + t("New record: ", "สถิติใหม่: ") + nameOf(p.id) + " " + lifted(p),
       "report-pr",
     );
   const counts = el("div", win, undefined, "report-counts");
@@ -1455,31 +1838,55 @@ function showReport(d = date, onClose = () => {}) {
     ["same", "Held", "เท่าเดิม"],
     ["down", "Dropped", "ลดลง"],
     ["new", "New", "ท่าใหม่"],
+    ["skipped", "Not done", "ไม่ได้เล่น"],
   ]) {
-    if (!rep.counts[k]) continue;
+    if (!rep.counts[k] || (easier && k !== "skipped")) continue;
     const row2 = el("div", counts, undefined, "report-row");
     el("span", row2, t(en, th));
-    el("b", row2, rep.counts[k] + " " + t("exercises", "ท่า"), k);
+    el(
+      "b",
+      row2,
+      rep.counts[k] +
+        " " +
+        t(rep.counts[k] === 1 ? "exercise" : "exercises", "ท่า"),
+      k,
+    );
   }
   const list = el("details", win, undefined, "report-list");
   el("summary", list, t("Every exercise", "ดูทุกท่า"));
   for (const i of rep.items) {
     const row2 = el("div", list, undefined, "report-row");
-    el("span", row2, name(i.id));
+    el("span", row2, nameOf(i.id));
     el(
       "b",
       row2,
-      (i.best.e1rm ? i.best.load + " × " + i.best.reps : "—") +
-        (i.change === null ? "" : " · " + pct(i.change)),
-      i.status === "fast" || i.status === "met"
-        ? "up"
-        : i.status === "down"
-          ? "down"
-          : "same",
+      (i.best.reps ? lifted(i) : "—") +
+        (i.change === null || easier ? "" : " · " + pct(i.change)),
+      easier
+        ? "same"
+        : i.status === "fast" || i.status === "met"
+          ? "up"
+          : i.status === "down"
+            ? "down"
+            : "same",
     );
   }
   const raise = rep.items.filter((i) => i.next.action === "increase");
   const lower = rep.items.filter((i) => i.next.action === "decrease");
+  const sloppy = rep.items.filter((i) => i.next.action === "technique");
+  const hurt = onDate("sets", d).some((s) => s.pain);
+  const nextLoads = (list) =>
+    list
+      .map((i) => nameOf(i.id) + " " + t(...loadText(i.id, i.next.load)))
+      .join(" · ");
+  if (sloppy.length)
+    el(
+      "p",
+      win,
+      t("Fix the technique before adding weight: ", "แก้ท่าให้ถูกก่อนเพิ่มน้ำหนัก: ") +
+        sloppy.map((i) => nameOf(i.id)).join(" · "),
+      "report-next down",
+    );
   if (lower.length)
     el(
       "p",
@@ -1487,37 +1894,36 @@ function showReport(d = date, onClose = () => {}) {
       t(
         "Too heavy for the rep range. Next time: ",
         "หนักเกินช่วงครั้ง ครั้งหน้าลดเป็น: ",
-      ) + lower.map((i) => name(i.id) + " " + i.next.load + " kg").join(" · "),
+      ) + nextLoads(lower),
       "report-next down",
     );
   el(
     "p",
     win,
     t("Next time: ", "ครั้งหน้า: ") +
-      (raise.length
-        ? raise.map((i) => name(i.id) + " " + i.next.load + " kg").join(" · ")
-        : t(
-            "keep the loads and aim for more reps.",
-            "ใช้น้ำหนักเดิม แล้วพยายามเพิ่มจำนวนครั้ง",
-          )),
+      (hurt
+        ? t(
+            "you recorded pain. Have it checked before you repeat this session.",
+            "มีบันทึกว่าปวดผิดปกติ ประเมินอาการก่อนฝึกซ้ำ",
+          )
+        : raise.length
+          ? nextLoads(raise)
+          : t(
+              "keep the loads and aim for more reps.",
+              "ใช้น้ำหนักเดิม แล้วพยายามเพิ่มจำนวนครั้ง",
+            )),
     "report-next",
   );
   const close = el("button", win, t("Close", "ปิด"), "primary");
   close.type = "button";
   const done = () => {
-    back.remove();
-    document.removeEventListener("keydown", key);
+    takeDown();
     onClose();
   };
-  const key = (e) => {
-    if (e.key === "Escape") done();
-  };
-  document.addEventListener("keydown", key);
+  const takeDown = asWindow(back, done);
   close.onclick = done;
-  back.onclick = (e) => {
-    if (e.target === back) done();
-  };
-  close.focus();
+  // Close sits at the end: focusing it must not scroll the title out of view.
+  close.focus({ preventScroll: true });
 }
 /** Weekly summary (option B with A details): rebuilt from the week's session reports. */
 const WEEK_KEY = "self-leveling-week-seen";
@@ -1535,13 +1941,13 @@ function weekSummary(start) {
 }
 function buildWeek(start) {
   const daysOf = (s) => Array.from({ length: 7 }, (_, i) => shiftDay(s, i));
-  const trained = (d) => onDate("quests", d).some((q) => q.kind === "training");
   const sessionsOf = (s) =>
     daysOf(s)
-      .filter((d) => d <= date && trained(d))
+      .filter((d) => d <= date && trainedOn(d))
       .map((d) => reportFor(d)?.rep)
       .filter(Boolean);
-  const isLight = (s) => daysOf(s).some((d) => deloadActive(state.deload, d));
+  const isLight = (s) =>
+    daysOf(s).some((d) => deloadActive(state.deload, d) || keptPlan(d)?.deload);
   const sessions = sessionsOf(start);
   if (!sessions.length) return null;
   // Compare with the latest earlier week that had training and was not a light week.
@@ -1555,31 +1961,23 @@ function buildWeek(start) {
   const week = weekOfDate(state, start);
   // Planned training days the check-in turned into rest days (the app said not to train).
   const excused = daysOf(start).filter((d, i) => {
-    if (d > date || trained(d) || !isTrainingMode(week[i])) return false;
-    const check = onDate("recovery", d)[0];
-    return (
-      Boolean(check) &&
-      !["ready", "reduce"].includes(readiness(check, state.recovery).mode)
-    );
+    if (d > date || trainedOn(d) || !isTrainingMode(week[i])) return false;
+    return !isTrainingMode(streakMode(d, i));
   }).length;
-  const d = state.deload;
   return weeklyReport({
     start,
     week,
     sessions,
     prevSessions,
     prevStart: prevStart ?? undefined,
-    skipDates: d?.start
-      ? Array.from({ length: daysBetween(d.end, d.start) + 1 }, (_, i) =>
-          shiftDay(d.start, i),
-        )
-      : [],
+    skipDates: [...new Set(state.sets.map((s) => s.date))].filter(easyDay),
     excused,
     deload: isLight(start),
     sets: state.sets,
     library: exercises,
-    bodyweight: currentWeight(),
+    bodyweight: loggedWeight(shiftDay(start, 6)) ?? state.profile.weight,
     xp: xp(start, shiftDay(start, 6)).xp,
+    from: firstDay(),
   });
 }
 function markWeekSeen(start) {
@@ -1591,11 +1989,14 @@ function markWeekSeen(start) {
   }
 }
 /** After a finished session: open the weekly summary when no training day is left this week. */
-function weekEndCheck() {
-  const week = weekOfDate(state, date);
-  const idx = (new Date(date + "T12:00:00").getDay() + 6) % 7;
-  if (week.slice(idx + 1).some(isTrainingMode)) return;
-  showWeekly(weekStart(date));
+function weekEndCheck(d = date) {
+  if (
+    weekOfDate(state, d)
+      .slice(dayIdx(d) + 1)
+      .some(isTrainingMode)
+  )
+    return;
+  showWeekly(weekStart(d));
 }
 /** On opening the app in a new week: last week's summary, once, if it was never shown. */
 function pendingWeekly() {
@@ -1613,12 +2014,13 @@ function showWeekly(start) {
   const w = weekSummary(start);
   if (!w) return;
   markWeekSeen(start);
-  const name = (id) => langName(exercises.find((e) => e.id === id));
   const muscleName = (m) => {
     const e = exercises.find((x) => x.primary === m);
     return e ? (state.lang === "th" ? e.primaryTh : e.primaryEn) : m;
   };
   const pct = (x) => (x >= 0 ? "+" : "") + Math.round(x * 1000) / 10 + " %";
+  const lifted = ({ id, best }) =>
+    setText({ exercise: id, load: best.load, reps: best.reps });
   const first = state.quests
     .filter((q) => q.kind === "training")
     .reduce((a, q) => (q.date < a ? q.date : a), start);
@@ -1686,7 +2088,7 @@ function showWeekly(start) {
   tile("EXP", "+" + w.xp, t("this week", "สัปดาห์นี้"));
   tile(
     t("Volume", "ปริมาณรวม"),
-    w.volume.toLocaleString() + " kg",
+    kg(w.volume.toLocaleString()),
     w.deload
       ? t("light week, as planned", "สัปดาห์เบาตามแผน")
       : w.volumeChange === null
@@ -1709,11 +2111,9 @@ function showWeekly(start) {
       "p",
       win,
       "👑 Boss lift: " +
-        name(w.boss.id) +
+        nameOf(w.boss.id) +
         " " +
-        w.boss.best.load +
-        " kg × " +
-        w.boss.best.reps +
+        lifted(w.boss) +
         " (1RM " +
         pct(w.boss.change) +
         ")",
@@ -1727,13 +2127,7 @@ function showWeekly(start) {
     el(
       "p",
       parent,
-      "★ " +
-        t("New record: ", "สถิติใหม่: ") +
-        name(p.id) +
-        " " +
-        p.best.load +
-        " kg × " +
-        p.best.reps,
+      "★ " + t("New record: ", "สถิติใหม่: ") + nameOf(p.id) + " " + lifted(p),
       "report-pr",
     );
   for (const p of prs.slice(0, 3)) prLine(win, p);
@@ -1761,7 +2155,9 @@ function showWeekly(start) {
                 t(" sets", " เซต"),
             )
             .join(" · ")
-      : t("Every planned set done ✓", "ทำเซตครบทุกกล้ามตามแผน ✓"),
+      : w.doneDays + w.excused >= w.plannedDays
+        ? t("Every planned set done ✓", "ทำเซตครบทุกกล้ามตามแผน ✓")
+        : t("Every set done on the days you trained", "วันที่ฝึก เล่นครบทุกเซต"),
     w.weak.length ? "report-next down" : "report-next up",
   );
   // Details (option A): sessions, every exercise and sets per muscle.
@@ -1782,13 +2178,11 @@ function showWeekly(start) {
   el("h3", more, t("Exercises vs last week", "แต่ละท่าเทียบสัปดาห์ก่อน"));
   for (const e of w.exercises) {
     const r = el("div", more, undefined, "report-row");
-    el("span", r, name(e.id));
+    el("span", r, nameOf(e.id));
     el(
       "b",
       r,
-      e.best.load +
-        " × " +
-        e.best.reps +
+      lifted(e) +
         (e.status === "light"
           ? " · " + t("light", "เบา")
           : e.change === null
@@ -1842,19 +2236,10 @@ function showWeekly(start) {
   );
   const close = el("button", win, t("Close", "ปิด"), "primary");
   close.type = "button";
-  const done = () => {
-    back.remove();
-    document.removeEventListener("keydown", key);
-  };
-  const key = (e) => {
-    if (e.key === "Escape") done();
-  };
-  document.addEventListener("keydown", key);
+  const done = () => takeDown();
+  const takeDown = asWindow(back, done);
   close.onclick = done;
-  back.onclick = (e) => {
-    if (e.target === back) done();
-  };
-  close.focus();
+  close.focus({ preventScroll: true });
 }
 function endEarlyButton(p) {
   const b = btn(
@@ -1867,6 +2252,67 @@ function endEarlyButton(p) {
   );
   b.classList.add("end-early");
   return b;
+}
+const nameOf = (id) => {
+  const e = exercises.find((x) => x.id === id);
+  return e ? langName(e) : id;
+};
+/** What the last session of an exercise says about today's load: the load to start with and
+ * one line saying why, or null when it was never trained. */
+/** What to say instead of a load when the last session of an exercise is too long ago. */
+const easeBack = (day) => {
+  const away = daysBetween(date, day);
+  return loadIsStale(away)
+    ? t(
+        "That was " + away + " days ago: start easier and build back up.",
+        "ผ่านมา " + away + " วันแล้ว เริ่มเบากว่าเดิมก่อน แล้วค่อยเพิ่ม",
+      )
+    : "";
+};
+function nextAdvice(e, item) {
+  const before = state.sets.filter(
+    (s) => s.exercise === e.id && s.date < date && !s.warmup,
+  );
+  if (!before.length) return null;
+  const day = before.reduce((a, s) => (s.date > a ? s.date : a), "");
+  const sets = before.filter((s) => s.date === day);
+  const inc = state.profile.increment;
+  const action = progression(
+    sets,
+    { ...e, range: itemRange(item, e) },
+    item.count,
+    context().r,
+    inc,
+    item.rir,
+  );
+  const load = nextLoad(sets, e, action, inc);
+  const last =
+    t("Last time ", "ครั้งก่อน ") + sets.map(setText).join(" · ") + ". ";
+  const back = action === "stop" ? "" : easeBack(day);
+  // No number to copy after a long break, except the 0 of an unweighted bodyweight move.
+  if (back) return { load: load ? undefined : 0, text: last + back };
+  const now = t(...loadText(e.id, load));
+  const text = {
+    increase: t("Go up to " + now + ".", "วันนี้เพิ่มเป็น " + now),
+    decrease: t(
+      "That was too heavy for the rep range: use " + now + ".",
+      "หนักเกินช่วงครั้ง วันนี้ลดเป็น " + now,
+    ),
+    technique: t(
+      "Technique slipped: same load or lighter.",
+      "ท่ายังไม่นิ่ง ใช้น้ำหนักเดิมหรือเบากว่า",
+    ),
+    stop: t(
+      "You recorded pain. Start light and stop if it comes back.",
+      "มีบันทึกว่าปวด เริ่มเบา ๆ และหยุดถ้าปวดอีก",
+    ),
+  }[action];
+  return {
+    load: action === "stop" ? undefined : load,
+    text:
+      last +
+      (text ?? t("Same load, aim for more reps.", "ใช้น้ำหนักเดิม เพิ่มจำนวนครั้ง")),
+  };
 }
 /** Guided session: one exercise at a time — log the set, rest, next set, next exercise, finish. */
 function focusWorkout(plan, active, finished) {
@@ -1933,33 +2379,19 @@ function focusWorkout(plan, active, finished) {
   exerciseArt(card, e, t, { autoplay: true });
   const ids = itemSetIds(plan, active, exercises);
   const todays = onDate("sets").filter((s) => ids.has(s.exercise));
-  const before = state.sets
-    .filter((s) => s.exercise === e.id && s.date < date && !s.warmup)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  // Sets of the exercise on screen only: a machine swapped away has its own loads.
+  const own = todays.filter((s) => s.exercise === e.id && !s.warmup);
+  const advice = nextAdvice(e, active);
   if (restUntil > Date.now()) {
     const rest = el("div", card, undefined, "rest-phase");
     el("small", rest, t("Rest", "พัก"));
-    const out = el("strong", rest, "");
+    const out = el("strong", rest, "", "rest-left");
     out.setAttribute("role", "timer");
-    const tick = () => {
-      const left = restUntil - Date.now();
-      if (left <= 0) {
-        clearInterval(restTicker);
-        restUntil = 0;
-        navigator.vibrate?.(200);
-        restBeep();
-        render();
-        return;
-      }
-      out.textContent = elapsed(left);
-    };
-    tick();
-    restTicker = setInterval(tick, 250);
     btn(
       rest,
       t("Skip rest", "ข้ามการพัก"),
       () => {
-        restUntil = 0;
+        setRest(0);
         render();
       },
       true,
@@ -1975,21 +2407,28 @@ function focusWorkout(plan, active, finished) {
         active.count,
     );
   } else {
-    const lastLoad = todays.at(-1)?.load ?? before[0]?.load;
+    if (!own.length && advice) el("p", card, advice.text, "load-advice");
     const g = form(
       card,
       t("Log this set", "บันทึกเซตนี้"),
       async (d) => {
         unlockAudio();
+        if (!(await loadLooksRight(e.id, d.load))) return false;
         const counts = !d.warmup && !d.pain && d.technique;
         const finishesPlan =
           counts &&
           done + 1 >= active.count &&
           plan.items.every((i) => i === active || finished(i) >= i.count);
-        restUntil =
-          counts && !finishesPlan && !d.pain ? Date.now() + e.rest * 1000 : 0;
+        // The rest starts with the set; if the set cannot be saved, there is no rest.
+        const before = restUntil;
+        setRest(counts && !finishesPlan ? Date.now() + e.rest * 1000 : 0);
         focusView = null;
-        await record("sets", { ...d, exercise: e.id });
+        try {
+          await record("sets", { ...d, exercise: e.id });
+        } catch (err) {
+          setRest(before);
+          throw err;
+        }
       },
       t("Save set", "บันทึกเซต"),
     );
@@ -1998,7 +2437,7 @@ function focusWorkout(plan, active, finished) {
       "load",
       "Load (kg)",
       "น้ำหนัก (กก.)",
-      lastLoad ?? "",
+      own.at(-1)?.load ?? advice?.load ?? "",
       0,
       1000,
     );
@@ -2023,7 +2462,7 @@ function focusWorkout(plan, active, finished) {
       10,
     );
     // One tap fills the fields from the previous set of this exercise; Save still confirms.
-    const lastSet = todays.filter((s) => !s.warmup).at(-1);
+    const lastSet = own.at(-1);
     if (lastSet) {
       const same = btn(
         g,
@@ -2052,16 +2491,35 @@ function focusWorkout(plan, active, finished) {
       ["warmup", "Warm-up set", "เซตวอร์มอัป"],
     ])
       input(more, k, t(en, th), "checkbox", k === "technique");
-  }
-  if (todays.length)
     msg(
-      card,
-      t("Today", "วันนี้") +
-        " · " +
-        todays
-          .map((s) => t(...loadText(s.exercise, s.load)) + " × " + s.reps)
-          .join(" · "),
+      more,
+      t(
+        "A warm-up, a set with pain or a set without good technique is not counted toward the plan. Marking pain stops training for today.",
+        "เซตวอร์มอัป เซตที่ปวด หรือเซตที่ท่าไม่ดี จะไม่นับในแผน ถ้าติ๊กปวดผิดปกติ แอปจะหยุดการฝึกของวันนี้",
+      ),
     );
+    // Typed numbers belong to this set of this exercise, not to the next one.
+    g.closest("form").dataset.key = [e.id, onDate("sets").length].join();
+  }
+  if (todays.length) {
+    const line = el("div", card, undefined, "logged-sets");
+    el(
+      "small",
+      line,
+      t("Logged today · tap one to delete it", "วันนี้บันทึกแล้ว · แตะเซตที่ผิดเพื่อลบ"),
+    );
+    for (const s of todays)
+      btn(
+        line,
+        (s.exercise === e.id ? "" : nameOf(s.exercise) + " ") +
+          setText(s) +
+          (s.warmup ? t(" (warm-up)", " (วอร์มอัป)") : ""),
+        () => removeEntry("sets", s, nameOf(s.exercise) + " · " + setText(s)),
+      ).setAttribute(
+        "aria-label",
+        t("Delete ", "ลบ ") + nameOf(s.exercise) + " " + setText(s),
+      );
+  }
   msg(card, state.lang === "th" ? e.executionTh : e.execution);
   if (onDate("sets").some((s) => !s.warmup)) endEarlyButton(card);
 }
@@ -2101,9 +2559,17 @@ function focusStrip(card, plan, active, viewed, finished) {
       render();
     };
   }
-  strip.querySelector('[aria-selected="true"]')?.scrollIntoView({
-    block: "nearest",
-    inline: "center",
+  // Sideways only, and after the page is drawn: scrollIntoView here ran while the page was
+  // still half built and threw the player back to the top after every set.
+  requestAnimationFrame(() => {
+    const on = /** @type {HTMLElement | null} */ (
+      strip.querySelector('[aria-selected="true"]')
+    );
+    if (on)
+      strip.scrollLeft =
+        on.offsetLeft -
+        strip.offsetLeft -
+        (strip.clientWidth - on.offsetWidth) / 2;
   });
   let x0 = 0,
     y0 = 0;
@@ -2117,7 +2583,7 @@ function focusStrip(card, plan, active, viewed, finished) {
   );
   card.addEventListener("touchend", (e) => {
     const target = /** @type {Element} */ (e.target);
-    if (target.closest("input, select, textarea, .exercise-art")) return;
+    if (target.closest("input, select, textarea, .focus-strip")) return;
     const dx = e.changedTouches[0].clientX - x0,
       dy = e.changedTouches[0].clientY - y0;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
@@ -2159,16 +2625,18 @@ function focusPreview(card, plan, item, finished) {
       " · RIR " +
       item.rir +
       " · " +
-      t("rest", "พัก") +
-      " " +
-      e.rest +
-      " s",
+      t("rest ", "พัก ") +
+      secs(e.rest),
     "set-target",
   );
   msg(
     card,
     t(e.primaryEn, e.primaryTh) + " · " + t(e.equipment, e.equipmentTh),
   );
+  if (restUntil > Date.now()) {
+    const note = el("p", card, t("Rest ", "พัก "), "rest-note muted");
+    el("strong", note, "", "rest-left");
+  }
   const row2 = el("div", card, undefined, "focus-actions");
   if (done < item.count)
     btn(
@@ -2182,7 +2650,7 @@ function focusPreview(card, plan, item, finished) {
           /* ignore */
         }
         focusView = null;
-        restUntil = 0;
+        setRest(0);
         render();
       },
       true,
@@ -2203,9 +2671,11 @@ function warmupChecklist(card, item, e) {
     .sort((a, b) => b.date.localeCompare(a.date))[0];
   const steps = bodyweightIds.has(e.id)
     ? [t("1 set × 5 without added weight", "1 เซต × 5 ครั้ง ไม่ถ่วงน้ำหนัก")]
-    : warmupSets(last?.load, e, state.profile.increment).map(
-        (w) => w.load + " kg × " + w.reps,
-      );
+    : warmupSets(
+        last && !easeBack(last.date) ? last.load : undefined,
+        e,
+        state.profile.increment,
+      ).map((w) => kg(w.load) + " × " + w.reps);
   if (!steps.length)
     steps.push(
       t(
@@ -2250,22 +2720,25 @@ function warmupChecklist(card, item, e) {
 }
 /** "Swap machine": exercises that train the same muscles; today only, or every such day. */
 function swapButton(parent, plan, item) {
-  const base = exercises.find((x) => x.id === item.base);
-  const options = [
-    base,
-    ...base.substitutions.map((id) => exercises.find((x) => x.id === id)),
-  ].filter(
-    (x) =>
-      x &&
-      x.unit === "reps" &&
-      x.id !== item.id &&
-      !plan.items.some((o) => o !== item && o.id === x.id),
-  );
+  const options = swapChoices(
+    plan,
+    item,
+    exercises,
+    activeProject(state).ref,
+  ).filter((x) => x.id !== item.id);
   if (!options.length) return;
   const b = btn(parent, "⇄ " + t("Swap machine", "เปลี่ยนเครื่อง"), () =>
     swapPicker(plan, item, options),
   );
   b.classList.add("swap-btn");
+}
+/** Make a swap the standing choice for a session. Going back to the original exercise needs
+ * no entry, unless "pull-ups & dips" would replace it again: then the choice is written
+ * down, because the player's own pick wins over that switch. */
+function keepSwap(s, day, base, id) {
+  if (id === base && !(s.bwLifts && BW_SWAPS[base]))
+    delete s.programSwaps[day][base];
+  else s.programSwaps[day][base] = id;
 }
 function swapPicker(plan, item, options) {
   const current = exercises.find((x) => x.id === item.id);
@@ -2290,17 +2763,8 @@ function swapPicker(plan, item, options) {
       t("Sets already logged still count.", "เซตที่เล่นไปแล้วยังนับต่อ"),
     "muted",
   );
-  const close = () => {
-    back.remove();
-    document.removeEventListener("keydown", key);
-  };
-  const key = (e) => {
-    if (e.key === "Escape") close();
-  };
-  document.addEventListener("keydown", key);
-  back.onclick = (e) => {
-    if (e.target === back) close();
-  };
+  const close = () => takeDown();
+  const takeDown = asWindow(back, close);
   const day = weekOfDate(state, date)[
     (new Date(date + "T12:00:00").getDay() + 6) % 7
   ];
@@ -2327,12 +2791,9 @@ function swapPicker(plan, item, options) {
         if (keep) {
           s.programSwaps ??= {};
           s.programSwaps[day] ??= {};
-          if (x.id === item.base) delete s.programSwaps[day][item.base];
-          else s.programSwaps[day][item.base] = x.id;
+          keepSwap(s, day, item.base, x.id);
         }
-      }).catch((e) => {
-        notice.textContent = e.message;
-      });
+      }).catch(notSaved);
     };
   }
   /** @type {HTMLElement | null} */ (list.querySelector("button"))?.focus();
@@ -2360,7 +2821,12 @@ function training() {
   lightWeek(b);
   el("small", b, t(...phaseNames[state.phase?.level ?? 0]), "kicker");
   el("p", b, t(...reasons[r.mode]), r.mode === "stop" ? "danger" : "");
-  const questKind = trainingDays.includes(plan.day) ? "training" : "recovery";
+  // A training day the check-in (or pain) turned into rest pays the rest mission.
+  const questKind =
+    trainingDays.includes(plan.day) &&
+    (plan.items.length || r.mode === "unknown")
+      ? "training"
+      : "recovery";
   const doneToday = onDate("quests")[0];
   const run = questStreak();
   const reward = el("div", b, undefined, "quest-reward");
@@ -2439,7 +2905,7 @@ function training() {
       };
       tick();
       workoutTicker = setInterval(tick, 1000);
-      const hold = btn(line, t("Pause", "พัก"), () => {
+      const hold = btn(line, t("Pause", "หยุดเวลา"), () => {
         pauseWorkout();
         render();
       });
@@ -2454,12 +2920,18 @@ function training() {
     " · " +
     project.name +
     " · " +
-    (focus
+    // Full-body weeks (1–3 gym days) are the same for every project.
+    (weekOfDate(state, date).some((m) => m.startsWith("full"))
       ? t(
-          focus[0] + ", " + focus[1] + " first",
-          "เน้น" + focus[2] + " " + focus[3] + "ก่อน",
+          "Full body. The project's focus starts at 4 gym days a week",
+          "ฝึกทั้งตัว จุดเน้นของโปรเจกต์เริ่มเมื่อเข้ายิม 4 วันขึ้นไป",
         )
-      : t("Balanced split", "แบ่งสมดุล"));
+      : focus
+        ? t(
+            focus[0] + ", " + focus[1] + " first",
+            "เน้น" + focus[2] + " " + focus[3] + "ก่อน",
+          )
+        : t("Balanced split", "แบ่งสมดุล"));
   const programLinks = el("div", b, undefined, "program-links");
   btn(programLinks, t("Change project", "เปลี่ยนโปรเจกต์"), () =>
     go("transformation"),
@@ -2523,7 +2995,7 @@ function training() {
         : doneToday.partial
           ? t("Workout ended early", "จบการฝึกก่อนครบ")
           : t("Mission complete", "ภารกิจสำเร็จ")) +
-        (doneToday.minutes ? " · " + doneToday.minutes + " min" : "") +
+        (doneToday.minutes ? " · " + min(doneToday.minutes) : "") +
         (training ? " · " + t("View report", "ดูสรุป") : ""),
     );
   } else if (active) {
@@ -2535,8 +3007,8 @@ function training() {
           t("Leave focus mode?", "ออกจากโหมดฝึก?"),
           worked
             ? t(
-                "Logged sets are kept and the workout clock pauses. Come back with Resume mission.",
-                "เซตที่บันทึกแล้วยังอยู่ และเวลาฝึกจะหยุดไว้ กลับมากด เล่นภารกิจต่อ ได้",
+                "Logged sets are kept and the workout clock pauses. Tap Resume workout to come back.",
+                "เซตที่บันทึกแล้วยังอยู่ และเวลาฝึกจะหยุดไว้ กลับมาเล่นต่อได้ด้วยปุ่ม ฝึกต่อ",
               )
             : t(
                 "No sets logged yet, so the workout clock resets.",
@@ -2568,8 +3040,8 @@ function training() {
           : t("Start workout", "เริ่มฝึก"),
         toggleFocus,
       ];
-    else
-      btn(
+    else {
+      const toggle = btn(
         b,
         focusMission
           ? t("Exit focus mode", "ออกจากโหมดฝึก")
@@ -2579,15 +3051,16 @@ function training() {
         toggleFocus,
         true,
       );
+      if (focusMission) toggle.id = "exit-focus";
+    }
     if (focusMission) {
-      const next = plan.items[plan.items.indexOf(active) + 1];
-      if (next)
-        msg(
-          b,
-          t("Next", "ท่าถัดไป") +
-            " · " +
-            langName(exercises.find((e) => e.id === next.id)),
-        );
+      // The next exercise that still has sets left, wherever it is in the list.
+      const at = plan.items.indexOf(active);
+      const next = [
+        ...plan.items.slice(at + 1),
+        ...plan.items.slice(0, at),
+      ].find((i) => finished(i) < i.count);
+      if (next) msg(b, t("Next", "ท่าถัดไป") + " · " + nameOf(next.id));
     }
   }
 
@@ -2600,8 +3073,8 @@ function training() {
   if (plan.items.length)
     msg(
       b,
-      plan.minutes +
-        " min · " +
+      min(plan.minutes) +
+        " · " +
         t("Includes warm-up, rest and transitions", "รวมวอร์มอัป พัก และเปลี่ยนท่า"),
     );
   if (r.mode === "unknown")
@@ -2612,18 +3085,7 @@ function training() {
     el("summary", d, t("Adjust exercises", "เปลี่ยนท่าฝึก"));
     for (const item of plan.items) {
       const original = exercises.find((x) => x.id === item.base),
-        options = [
-          original,
-          ...original.substitutions.map((id) =>
-            exercises.find((x) => x.id === id),
-          ),
-        ].filter(
-          (x) =>
-            x.unit === "reps" &&
-            !plan.items.some(
-              (other) => other.base !== item.base && other.id === x.id,
-            ),
-        );
+        options = swapChoices(plan, item, exercises, activeProject(state).ref);
       const pick = select(
         d,
         item.base,
@@ -2636,9 +3098,7 @@ function training() {
           s.swaps ??= {};
           s.swaps[date] ??= {};
           s.swaps[date][original.id] = pick.value;
-        }).catch((e) => {
-          notice.textContent = e.message;
-        });
+        }).catch(notSaved);
     }
   }
   const sequence = el("div", main, undefined, "sequence");
@@ -2657,12 +3117,12 @@ function training() {
         " · " +
         item.rir +
         " RIR · " +
-        e.rest +
-        " s",
+        t("rest ", "พัก ") +
+        secs(e.rest),
     );
     msg(p, state.lang === "th" ? e.executionTh : e.execution);
     const previous = state.sets
-      .filter((s) => s.exercise === e.id && s.date < date)
+      .filter((s) => s.exercise === e.id && s.date < date && !s.warmup)
       .sort((a, b) => b.date.localeCompare(a.date));
     if (previous.length) {
       row(
@@ -2705,25 +3165,26 @@ function training() {
         ],
         unknown: ["No working set recorded.", "ยังไม่มีเซตจริง"],
       };
+      const back = action === "stop" ? "" : easeBack(previous[0].date);
       row(
         p,
-        t(...why[action]) +
-          (action === "increase" || action === "decrease"
-            ? " " + nextLoad(sets, e, action, state.profile.increment) + " kg"
-            : ""),
+        back ||
+          t(...why[action]) +
+            (action === "increase" || action === "decrease"
+              ? " " + kg(nextLoad(sets, e, action, state.profile.increment))
+              : ""),
       );
     }
   }
   if (plan.items.length) {
-    const g = form(main, t("Log a set", "บันทึกเซต"), (d) => record("sets", d));
+    const g = form(main, t("Log a set", "บันทึกเซต"), async (d) =>
+      (await loadLooksRight(d.exercise, d.load)) ? record("sets", d) : false,
+    );
     select(
       g,
       "exercise",
       t("Exercise", "ท่าฝึก"),
-      (focusMission ? [active] : plan.items).map((i) => [
-        i.id,
-        langName(exercises.find((e) => e.id === i.id)),
-      ]),
+      (focusMission ? [active] : plan.items).map((i) => [i.id, nameOf(i.id)]),
     );
     n(g, "load", "External load (kg)", "น้ำหนักภายนอก (กก.)", "", 0, 1000);
     msg(
@@ -2752,12 +3213,19 @@ function training() {
     const clock = box(main, t("Rest timer", "จับเวลาพัก")),
       v = n(clock, "seconds", "Seconds", "วินาที", timerDuration, 10, 600),
       out = el("output", clock);
+    let waiting = timerEnd > Date.now();
     const tick = () => {
-      out.textContent =
-        " " + Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000)) + " s";
+      const left = Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000));
+      out.textContent = " " + secs(left);
+      if (!waiting || left) return;
+      waiting = false;
+      navigator.vibrate?.(200);
+      restBeep();
     };
     btn(clock, t("Start timer", "เริ่มเวลา"), () => {
       if (!v.reportValidity()) return;
+      unlockAudio();
+      waiting = true;
       timerDuration = v.valueAsNumber;
       timerEnd = Date.now() + timerDuration * 1000;
       tick();
@@ -2767,21 +3235,21 @@ function training() {
   }
   const logged = onDate("sets");
   for (const s of logged)
-    row(
+    entryRow(
       main,
-      langName(
-        exercises.find((e) => e.id === s.exercise) || {
-          name: s.exercise,
-          nameTh: s.exercise,
-        },
-      ) +
+      "sets",
+      s,
+      nameOf(s.exercise) +
         " · " +
-        t(...loadText(s.exercise, s.load)) +
-        " × " +
-        s.reps +
+        setText(s) +
         " · " +
         s.rir +
-        " RIR",
+        " RIR" +
+        (s.warmup ? t(" · warm-up", " · วอร์มอัป") : "") +
+        (s.pain ? t(" · pain", " · ปวด") : "") +
+        (s.technique
+          ? ""
+          : t(" · not counted: technique", " · ไม่นับ: ท่ายังไม่ถูก")),
     );
   const pain = logged.some((s) => s.pain);
   const rest = !plan.items.length || pain;
@@ -2846,10 +3314,7 @@ function training() {
         " XP",
     );
     if (quest.minutes !== undefined)
-      row(
-        summary,
-        t("Workout time", "เวลาฝึก") + " · " + quest.minutes + " min",
-      );
+      row(summary, t("Workout time", "เวลาฝึก") + " · " + min(quest.minutes));
     row(
       summary,
       t("Working sets logged", "เซตจริงที่บันทึก") +
@@ -3081,7 +3546,8 @@ function food() {
     gauges,
     t("Fiber logged", "ใยอาหารที่บันทึก"),
     todayMeals.length && todayMeals.every((m) => Number.isFinite(m.fiber))
-      ? todayMeals.reduce((a, m) => a + m.fiber, 0) + t(" g", " ก.")
+      ? Math.round(todayMeals.reduce((a, m) => a + m.fiber, 0) * 10) / 10 +
+          t(" g", " ก.")
       : "—",
   );
 
@@ -3149,7 +3615,10 @@ function food() {
       " " +
       Math.round(sum.kcal) +
       " kcal · " +
-      t(sum.protein + " g P", "โปรตีน " + sum.protein + " ก."),
+      t(
+        Math.round(sum.protein) + " g P",
+        "โปรตีน " + Math.round(sum.protein) + " ก.",
+      ),
   );
   const g = form(main, t("Log a meal", "บันทึกมื้ออาหาร"), (d) =>
     // Price is optional; an empty field is stored as 0.
@@ -3164,7 +3633,12 @@ function food() {
   ])
     n(g, k, en, th, "", 0, max);
   for (const m of onDate("meals"))
-    row(main, m.name + " · " + Math.round(calories(m)) + " kcal");
+    entryRow(
+      main,
+      "meals",
+      m,
+      m.name + " · " + Math.round(calories(m)) + " kcal",
+    );
   const reason = calorieReview(state.measures, state.meals, p, date);
   const advice = {
     moreData: ["Need 14 daily weigh-ins.", "ต้องมีน้ำหนักรายวัน 14 วัน"],
@@ -3179,6 +3653,26 @@ function food() {
     consider100: [
       "Slow gain with consistent intake. Consider 100 extra kcal/day.",
       "น้ำหนักขึ้นช้าแม้กินสม่ำเสมอ พิจารณาเพิ่ม 100 kcal/วัน",
+    ],
+    cutFast: [
+      "Losing more than 1 % of your weight a week. Eat about 100 kcal/day more to protect muscle.",
+      "ลดเร็วกว่าสัปดาห์ละ 1 % ของน้ำหนักตัว กินเพิ่มวันละราว 100 kcal เพื่อรักษากล้าม",
+    ],
+    cutStalled: [
+      "Your weight is not coming down. Check the food log first, then try about 100 kcal/day less.",
+      "น้ำหนักยังไม่ลง เช็กบันทึกอาหารก่อน แล้วลองลดวันละราว 100 kcal",
+    ],
+    cutFloor: [
+      "Your weight is not coming down, but your target is already the lowest the app sets. Move more rather than eating less, or ask a dietitian.",
+      "น้ำหนักยังไม่ลง แต่เป้าแคลอรีต่ำสุดที่แอปตั้งให้แล้ว ให้ขยับตัวเพิ่มแทนการกินน้อยลง หรือปรึกษานักโภชนาการ",
+    ],
+    keepDown: [
+      "Your weight is drifting down. Eat about 100 kcal/day more to hold it.",
+      "น้ำหนักเริ่มลง กินเพิ่มวันละราว 100 kcal เพื่อรักษาไว้",
+    ],
+    keepUp: [
+      "Your weight is drifting up. Eat about 100 kcal/day less to hold it.",
+      "น้ำหนักเริ่มขึ้น ลดลงวันละราว 100 kcal เพื่อรักษาไว้",
     ],
     maintain: [
       "Trend within the configured range. Maintain intake.",
@@ -3291,7 +3785,7 @@ function baselineForm() {
     fields,
     "squat",
     "Squat 1RM (kg)",
-    "สควอท 1RM (กก.)",
+    "สควอต 1RM (กก.)",
     b?.lifts.squat ?? "",
     1,
     500,
@@ -3311,7 +3805,7 @@ function baselineForm() {
     fields,
     "pull-up",
     "Pull-ups (max reps)",
-    "พูลอัพ (ครั้งสูงสุด)",
+    "ดึงข้อ (ครั้งสูงสุด)",
     b?.lifts["pull-up"] ?? "",
     1,
     100,
@@ -3340,14 +3834,13 @@ function status() {
   );
   msg(
     b,
-    mass +
-      " kg / " +
-      state.profile.target +
-      " kg · " +
+    kg(mass) +
+      " / " +
+      kg(state.profile.target) +
+      " · " +
       t("7-day mean", "ค่าเฉลี่ย 7 วัน") +
       " " +
-      (weekMean(state.measures, date)?.toFixed(1) ?? "—") +
-      " kg",
+      kg(weekMean(state.measures, date)?.toFixed(1) ?? "—"),
   );
   b.classList.add("status-banner");
   const dial = el("div", b, undefined, "rank-orbit");
@@ -3412,14 +3905,14 @@ function status() {
         ? lines.join("   |   ")
         : t(
             "Log bench, squat, deadlift or pull-ups to add a strength score.",
-            "บันทึกเบนช์ สควอท เดดลิฟต์ หรือพูลอัพ เพื่อให้มีคะแนนแรง",
+            "บันทึกเบนช์ สควอต เดดลิฟต์ หรือดึงข้อ เพื่อให้มีคะแนนแรง",
           ),
     );
     msg(
       hb,
       t(
         "Strength compares lifts per kg of bodyweight with population standards (novice ≈ bench 1×, squat 1.25×, deadlift 1.5×; top 10% of young competitive lifters ≈ 1.95× / 2.83× / 3.25×). Physique uses muscle for your height (FFMI) with a body-fat penalty. Log your waist for a measured body-fat estimate instead of a BMI-based one.",
-        "คะแนนแรงเทียบน้ำหนักที่ยกได้ต่อน้ำหนักตัวกับเกณฑ์ทั่วไป (มือใหม่ ≈ เบนช์ 1 เท่า สควอท 1.25 เท่า เดดลิฟต์ 1.5 เท่า; นักกีฬาแข่งวัยหนุ่ม 10% บนสุด ≈ 1.95 / 2.83 / 3.25 เท่า) คะแนนรูปร่างใช้มวลกล้ามเทียบส่วนสูง (FFMI) หักคะแนนเมื่อไขมันสูง บันทึกรอบเอวเพื่อให้ค่าไขมันแม่นกว่าการประมาณจาก BMI",
+        "คะแนนแรงเทียบน้ำหนักที่ยกได้ต่อน้ำหนักตัวกับเกณฑ์ทั่วไป (มือใหม่ ≈ เบนช์ 1 เท่า สควอต 1.25 เท่า เดดลิฟต์ 1.5 เท่า; นักกีฬาแข่งวัยหนุ่ม 10% บนสุด ≈ 1.95 / 2.83 / 3.25 เท่า) คะแนนรูปร่างใช้มวลกล้ามเทียบส่วนสูง (FFMI) หักคะแนนเมื่อไขมันสูง บันทึกรอบเอวเพื่อให้ค่าไขมันแม่นกว่าการประมาณจาก BMI",
       ),
     );
   }
@@ -3466,7 +3959,7 @@ function status() {
       ["squat"],
       ["pull-up"],
     ].map(([id]) => {
-      const label = langName(exercises.find((e) => e.id === id));
+      const label = nameOf(id);
       const body = id === "pull-up",
         good = withBaseline(state, date).sets.filter(
           (s) =>
@@ -3477,7 +3970,9 @@ function status() {
             s.technique,
         ),
         vals = good
-          .map((s) => (reps || body ? s.reps : estimateMax(s.load, s.reps)))
+          .map((s) =>
+            reps || body ? s.reps : estimateStrength(s.load, s.reps),
+          )
           .filter((v) => v !== null),
         // Pull-ups with added load count as bodyweight-rep equivalents.
         bodyBest = body && !reps ? bodyweightBest(good, id, mass)?.reps : null;
@@ -3628,7 +4123,7 @@ function status() {
   for (const m of [...state.measures]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 14))
-    row(main, m.date + " · " + m.weight + " kg");
+    row(main, dayLabel(m.date) + " · " + kg(m.weight));
 }
 function science() {
   msg(
@@ -3658,7 +4153,7 @@ function science() {
 }
 async function restoreBackup(fileObj) {
   try {
-    if (fileObj.size > 10e6) throw Error("Backup too large");
+    if (fileObj.size > 60e6) throw Error("Backup too large");
     const s = validate(JSON.parse(await fileObj.text()));
     if (
       confirm(
@@ -3669,13 +4164,33 @@ async function restoreBackup(fileObj) {
       )
     ) {
       skipOnboarding();
-      await save(() => s);
+      forgetDeviceNotes(["self-leveling-backup", SOUND_KEY]);
+      focusMission = false;
+      setRest(0);
+      await save(() => s, { quiet: true });
     }
   } catch (e) {
-    notice.textContent = e.message;
+    console.error(e);
+    const stored = /** @type {any} */ (e)?.name;
     alert(
-      t("This backup could not be restored: ", "กู้คืนไฟล์นี้ไม่ได้: ") + e.message,
+      ["StorageError", "QuotaExceededError"].includes(stored)
+        ? saveError(e)
+        : t(
+            "This file cannot be restored. It is damaged, or it is not a SELF LEVELING backup. Your current records are unchanged.",
+            "กู้คืนไฟล์นี้ไม่ได้ ไฟล์อาจเสีย หรือไม่ใช่ไฟล์สำรองของ SELF LEVELING ข้อมูลเดิมในเครื่องยังอยู่ครบ",
+          ),
     );
+  }
+}
+/** Drop this phone's side notes (running workout, ticks, reminders seen) that belong to
+ * the records being replaced. The records themselves are not touched here. */
+function forgetDeviceNotes(keep = []) {
+  try {
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith("self-leveling-") && !keep.includes(k))
+        localStorage.removeItem(k);
+  } catch {
+    /* storage unavailable: nothing to forget */
   }
 }
 let previewDay = null;
@@ -3821,7 +4336,7 @@ function historyItems(b) {
             w.plannedDays +
             t(" days", " วัน"),
         );
-        el("span", head, w.volume.toLocaleString() + " kg · +" + w.xp + " XP");
+        el("span", head, kg(w.volume.toLocaleString()) + " · +" + w.xp + " XP");
         head.onclick = () => showWeekly(ws);
       }
     }
@@ -3852,9 +4367,9 @@ function historyItems(b) {
         "span",
         text,
         [
-          rep.minutes ? rep.minutes + " min" : "",
+          rep.minutes ? min(rep.minutes) : "",
           rep.done + "/" + rep.planned + " " + t("sets", "เซต"),
-          rep.volume.toLocaleString() + " kg",
+          kg(rep.volume.toLocaleString()),
           quest?.partial ? t("ended early", "จบก่อนครบ") : "",
           found.quest ? "" : t("not finished", "ยังไม่กดจบ"),
         ]
@@ -3869,15 +4384,34 @@ function historyItems(b) {
       render();
     });
 }
-/** Save a this-week-only plan (dropping ones older than 8 weeks). */
+/** Before the standing week changes: every week so far keeps the plan it had, and so do the
+ * days of this week that are over (today too, once its quest is done). Without this a new
+ * schedule turned old rest days into missed workouts and restarted the streak. */
+function freezePast(s, next) {
+  const old = s.profile?.week;
+  if (!old || old.every((m, i) => m === next[i])) return;
+  const ws = weekStart(date);
+  const gone = dayIdx(date) + (questOn(date) ? 1 : 0);
+  s.weekShifts ??= {};
+  for (let w = weekStart(firstDay()); w < ws; w = shiftDay(w, 7))
+    s.weekShifts[w] ??= [...old];
+  const now = s.weekShifts[ws] ?? old;
+  const mixed = [...now.slice(0, gone), ...next.slice(gone)];
+  if (mixed.every((m, i) => m === next[i])) delete s.weekShifts[ws];
+  else s.weekShifts[ws] = mixed;
+}
+/** Save a this-week-only plan. Earlier weeks are kept: the streak reads them. */
 function saveThisWeek(w, letGo = null) {
   const ws = weekStart(date);
+  const today = dayIdx(date);
   return save((s) => {
-    s.weekShifts = Object.fromEntries(
-      Object.entries(s.weekShifts ?? {}).filter(
-        ([k]) => k >= shiftDay(ws, -56),
-      ),
-    );
+    // A rest mission ticked earlier today does not fit a day that now has a session, and
+    // it would leave the workout without a Finish button.
+    if (isTrainingMode(w[today]) && !isTrainingMode(weekOfDate(s, date)[today]))
+      s.quests = s.quests.filter(
+        (q) => q.date !== date || q.kind !== "recovery",
+      );
+    s.weekShifts ??= {};
     s.weekShifts[ws] = w;
     if (letGo && letGo > (s.missSkip ?? "")) s.missSkip = letGo;
   });
@@ -3928,16 +4462,22 @@ function dayOptions(parent, options, today, choose) {
       try {
         await choose(plan.week);
       } catch (e) {
-        notice.textContent = e.message;
+        notice.textContent = saveError(e);
       }
     };
   }
 }
-const trainedOn = (d) => onDate("quests", d).some((q) => q.kind === "training");
 /** Chip when this week's plan was changed (moved or made-up sessions), with undo. */
 function thisWeekTools(b) {
   const ws = weekStart(date);
-  if (!state.weekShifts?.[ws]) return;
+  const normal = state.profile?.week ?? schedule;
+  // Days already behind can differ from the normal plan; only a coming change is news.
+  if (
+    !state.weekShifts?.[ws]?.some(
+      (m, i) => i >= dayIdx(date) && m !== normal[i],
+    )
+  )
+    return;
   const chip = el("div", b, undefined, "week-shift");
   el(
     "span",
@@ -3949,7 +4489,6 @@ function thisWeekTools(b) {
   );
   // Once a moved session has been trained, undo would bring back a "missed" day that was
   // in fact made up, so the change stays.
-  const normal = state.profile?.week ?? schedule;
   const locked = state.weekShifts[ws].some(
     (m, i) => m !== normal[i] && trainedOn(shiftDay(ws, i)),
   );
@@ -4040,6 +4579,64 @@ function planChanges(from, to, start) {
     .filter(([m, i]) => i >= start && m !== from[i])
     .map(([m, i]) => shortDay(i) + " → " + t(...days[m]))
     .join(" · ");
+}
+/** First day with any record: earlier planned days were never missed. */
+function firstDay() {
+  let first = date;
+  for (const k of ["measures", "recovery", "sets", "quests", "meals"])
+    for (const x of state[k]) if (x.date < first) first = x.date;
+  return first;
+}
+/** A workout from the last week that was logged but never finished: it already counts as
+ * trained, and this card collects its reward. */
+function openSessionCard(parent) {
+  if (!state.profile) return;
+  for (let k = 1; k <= 7; k++) {
+    const d = shiftDay(date, -k);
+    if (questOn(d) || !onDate("sets", d).some(realSet)) continue;
+    const rep = reportFor(d)?.rep;
+    if (!rep) continue;
+    const whole =
+      rep.done >= rep.planned && !onDate("sets", d).some((s) => s.pain);
+    const reward = QUEST_XP.training / (whole ? 1 : 2);
+    const card = el("section", parent, undefined, "missed-card");
+    card.id = "open-session";
+    missedHead(card, t("Workout not finished", "ยังไม่ได้กดจบการฝึก"));
+    el("h3", card, dayLabel(d));
+    el(
+      "p",
+      card,
+      t(
+        rep.done +
+          "/" +
+          rep.planned +
+          " sets are logged. It already counts as a training day; finish it to collect the reward.",
+        "บันทึกไว้ " +
+          rep.done +
+          "/" +
+          rep.planned +
+          " เซต นับเป็นวันฝึกให้แล้ว กดจบเพื่อรับรางวัล",
+      ),
+      "missed-q",
+    );
+    btn(
+      el("div", card, undefined, "missed-actions"),
+      t("Finish workout", "จบการฝึก") + " · +" + reward + " XP",
+      async () => {
+        await save((s) => {
+          s.quests.push({
+            id: crypto.randomUUID(),
+            date: d,
+            kind: "training",
+            ...(whole ? {} : { partial: true }),
+          });
+        });
+        showReport(d);
+      },
+      true,
+    );
+    return;
+  }
 }
 let missPick = false,
   postponeOpen = false;
@@ -4582,7 +5179,7 @@ function weekPreview(parent) {
     el("span", c, t(...shortMode[mode]));
     // Days already logged this week show ✓ and their grade; tapping opens the report.
     const day = shiftDay(date, i - todayIdx);
-    const doneDay = day <= date && onDate("quests", day).length > 0;
+    const doneDay = day <= date && (questOn(day) || trainedOn(day));
     const logged = doneDay ? reportFor(day) : null;
     if (doneDay) {
       c.classList.add("done");
@@ -4710,9 +5307,9 @@ function weekEditor(parent) {
   const program = programDays(activeProject(state).ref);
   const saveWeek = (w) =>
     save((s) => {
+      // Also replaces this week's one-off changes from today on.
+      freezePast(s, w);
       s.profile.week = w;
-      // A new standing schedule replaces any this-week-only change.
-      if (s.weekShifts) delete s.weekShifts[weekStart(date)];
     });
   for (const [i, mode] of week.entries()) {
     const card = el(
@@ -4759,9 +5356,7 @@ function weekEditor(parent) {
     pick.onchange = () => {
       const w = [...week];
       w[i] = pick.value;
-      saveWeek(w).catch((e) => {
-        notice.textContent = saveError(e);
-      });
+      saveWeek(w).catch(notSaved);
     };
     btn(head, t("Move", "ย้าย"), () => {
       moving = i;
@@ -4794,18 +5389,18 @@ function weekEditor(parent) {
           x.id,
           langName(x) + (x.id === id ? "" : t(" (swap)", " (สลับ)")),
         ]),
-        mine[id] || id,
+        mine[id] ||
+          (state.bwLifts && options.some((x) => x.id === BW_SWAPS[id])
+            ? BW_SWAPS[id]
+            : id),
       );
       sw.setAttribute("aria-label", langName(base));
       sw.onchange = () =>
         save((s) => {
           s.programSwaps ??= {};
           s.programSwaps[mode] ??= {};
-          if (sw.value === id) delete s.programSwaps[mode][id];
-          else s.programSwaps[mode][id] = sw.value;
-        }).catch((e) => {
-          notice.textContent = saveError(e);
-        });
+          keepSwap(s, mode, id, sw.value);
+        }).catch(notSaved);
     }
     msg(
       d,
@@ -4818,23 +5413,70 @@ function weekEditor(parent) {
 }
 function settings() {
   const p = state.profile || defaults;
-  const f = form(main, t("Player profile", "โปรไฟล์ผู้เล่น"), (d) =>
-    save((s) => {
+  // The first weigh-in is the starting weight (registration writes it).
+  const firstLog = state.measures.reduce(
+    (a, m) => (!a || m.date < a.date ? m : a),
+    null,
+  );
+  const f = form(main, t("Player profile", "โปรไฟล์ผู้เล่น"), (d) => {
+    const old = state.profile;
+    const changed = ["goal", "target", "weight", "height"].some(
+      (k) => d[k] !== old?.[k],
+    );
+    const weight =
+      firstLog && firstLog.weight !== old?.weight ? currentWeight() : d.weight;
+    const unsafe =
+      changed && d.goal === "cut" ? cutProblem(weight, d.target, d.height) : "";
+    if (unsafe)
+      throw new PlainError(
+        unsafe === "under"
+          ? t(
+              "Not saved: this weight is already at the lowest healthy weight for this height, so the app will not plan fat loss.",
+              "ยังไม่ได้บันทึก: น้ำหนักนี้อยู่ที่เกณฑ์ต่ำสุดของส่วนสูงนี้แล้ว แอปจะไม่วางแผนลดไขมันให้",
+            )
+          : t(
+              "Not saved: the goal weight is below the healthy range for this height. The lowest goal is " +
+                healthyFloor(d.height) +
+                " kg.",
+              "ยังไม่ได้บันทึก: น้ำหนักเป้าหมายต่ำกว่าเกณฑ์สุขภาพของส่วนสูงนี้ ตั้งต่ำสุดได้ " +
+                healthyFloor(d.height) +
+                " กก.",
+            ),
+      );
+    return save((s) => {
+      const p = s.profile;
+      // A new number of gym days starts from that day count's template;
+      // otherwise the player's own arrangement is kept.
+      const week =
+        p?.week && Number(d.days) === (p.days ?? 4)
+          ? p.week
+          : weekFor(Number(d.days));
+      if (p) {
+        freezePast(s, week);
+        // Days before today keep the calories and protein they were eaten against.
+        if (p.kcal !== d.kcal || (p.proteinPerKg ?? 2.05) !== d.proteinPerKg) {
+          s.oldTargets ??= [];
+          s.oldTargets.push({
+            to: shiftDay(date, -1),
+            kcal: p.kcal,
+            proteinPerKg: p.proteinPerKg ?? 2.05,
+            weight: p.weight,
+          });
+        }
+        // Correcting the starting weight corrects the weigh-in it came from.
+        const first = s.measures.find((m) => m.id === firstLog?.id);
+        if (first && first.weight === p.weight) first.weight = d.weight;
+      }
       // Prices are hidden for now; keep any stored budget and currency.
       s.profile = {
-        budget: s.profile?.budget ?? 100,
-        currency: s.profile?.currency ?? "TRY",
+        budget: p?.budget ?? 100,
+        currency: p?.currency ?? "TRY",
         ...d,
         days: Number(d.days),
-        // A new number of gym days starts from that day count's template;
-        // otherwise the player's own arrangement is kept.
-        week:
-          s.profile?.week && Number(d.days) === (s.profile.days ?? 4)
-            ? s.profile.week
-            : weekFor(Number(d.days)),
+        week,
       };
-    }),
-  );
+    });
+  });
   const nameInput = input(
     f,
     "name",
@@ -4862,12 +5504,19 @@ function settings() {
     /** @type {HTMLInputElement | null} */ (
       f.closest("form")?.querySelector("[name=" + k + "]")
     );
+  /** The weight to plan for: the latest weigh-in, or the number typed here while the only
+   * weigh-in is the starting weight itself. */
+  const planWeight = () => {
+    const typed = field("weight")?.valueAsNumber || 0;
+    const logged = state.profile ? loggedWeight() : null;
+    const onlyStart =
+      state.measures.length === 1 && firstLog?.weight === state.profile?.weight;
+    return !logged || onlyStart ? typed : logged;
+  };
   const macros = macroPicker(f, {
     t,
     formNames: true,
-    // A logged body weight wins; otherwise the weight typed in this form.
-    weight: () =>
-      (state.profile && loggedWeight()) || field("weight")?.valueAsNumber || 0,
+    weight: planWeight,
     kcal: () => field("kcal")?.valueAsNumber || 0,
     goal: () => field("goal")?.value || p.goal,
     value: p.kcal
@@ -4944,7 +5593,7 @@ function settings() {
       const r = suggestTargets({
         age: Number(v("age")),
         height: Number(v("height")),
-        weight: Number(v("weight")),
+        weight: planWeight(),
         sex: v("sex"),
         goal: v("goal"),
         life: v("life"),
@@ -4999,10 +5648,13 @@ function settings() {
     "checkbox",
     state.effects !== false,
   );
-  toggle.onchange = () =>
-    save((s) => {
-      s.effects = toggle.checked;
-    });
+  const flip = (box, key) => {
+    box.onchange = () =>
+      save((s) => {
+        s[key] = box.checked;
+      }).catch(notSaved);
+  };
+  flip(toggle, "effects");
   const shadowToggle = input(
     effect,
     "cardShadow",
@@ -5023,14 +5675,8 @@ function settings() {
     "checkbox",
     state.bwLifts === true,
   );
-  bwToggle.onchange = () =>
-    save((s) => {
-      s.bwLifts = bwToggle.checked;
-    });
-  shadowToggle.onchange = () =>
-    save((s) => {
-      s.cardShadow = shadowToggle.checked;
-    });
+  flip(bwToggle, "bwLifts");
+  flip(shadowToggle, "cardShadow");
   const weights = el("details", main);
   el(
     "summary",
@@ -5072,7 +5718,9 @@ function settings() {
     t("Restore JSON backup", "นำเข้าข้อมูล JSON"),
     "file",
   );
-  file.accept = ".json";
+  // The browser's own "Choose File" button speaks the phone's language, not the app's.
+  file.closest("label")?.classList.add("file-pick");
+  file.accept = ".json,application/json";
   file.onchange = () => file.files.length && restoreBackup(file.files[0]);
   btn(data, t("Erase device data", "ล้างข้อมูลเครื่อง"), async () => {
     if (
@@ -5082,8 +5730,12 @@ function settings() {
           "ล้างข้อมูล SELF LEVELING ทั้งหมดบนเครื่องนี้หรือไม่",
         ),
       )
-    )
-      await save(() => fresh());
+    ) {
+      await transact(() => ({ ...fresh(), lang: state.lang }));
+      forgetDeviceNotes();
+      // Start clean: the first-run screens must not remember the last person's answers.
+      location.reload();
+    }
   });
   msg(
     data,
@@ -5097,9 +5749,7 @@ function settings() {
 document.getElementById("language").onclick = () =>
   save((s) => {
     s.lang = s.lang === "en" ? "th" : "en";
-  }).catch((e) => {
-    notice.textContent = e.message;
-  });
+  }).catch(notSaved);
 async function boot() {
   // Constants these read are defined below the module-level lets, so set them here.
   focusPick = readPick();
@@ -5107,6 +5757,7 @@ async function boot() {
     state = await transact();
     // liveDate() needs the records to tell a running session from a finished one.
     date = liveDate();
+    pickUpWorkout();
     // Private registration defaults exist only on Min's own computer (never
     // deployed), so only look for them there, and only before registration.
     // Elsewhere the request would just be a 404 (GitHub Pages).
@@ -5123,18 +5774,21 @@ async function boot() {
         /* Private defaults are optional on fresh and offline installations. */
       }
     render();
-    if (state.profile) pendingWeekly();
+    // Not on top of a workout that was just picked up again.
+    if (state.profile && !focusMission) pendingWeekly();
     // Ask the browser not to evict local records under storage pressure (Safari, Chrome).
     navigator.storage?.persist?.().catch(() => {});
     if ("serviceWorker" in navigator) {
       const previousWorker = navigator.serviceWorker.controller;
-      // A new version took over. Reload straight away when the app is in the
-      // background; otherwise show a bar above everything (including the
-      // first-run screens) and reload the next time the app comes back.
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // A new version is on the phone. Reload straight away when the app is in the
+      // background and nothing is going on; otherwise show a bar above everything
+      // (including the first-run screens) and reload the next time the app comes back.
+      navigator.serviceWorker.addEventListener("controllerchange", async () => {
         if (!previousWorker || updateReady) return;
+        // This page may already be the new version (it came straight from the network).
+        if ((await workerBuild()) === buildId) return;
         updateReady = true;
-        if (document.hidden) return location.reload();
+        if (document.hidden && !busy()) return location.reload();
         const bar = el("button", document.body, undefined, "update-bar");
         bar.type = "button";
         bar.textContent = t(
@@ -5157,10 +5811,93 @@ async function boot() {
         });
     }
   } catch (e) {
-    notice.textContent =
-      t("Local storage could not open. ", "ไม่สามารถเปิดที่เก็บข้อมูลในเครื่อง ") +
-      e.message;
+    bootFailed(e);
   }
+}
+/** The app restarted in the middle of a workout (phones drop web apps between sets): go
+ * straight back to the set, with the rest that is left. */
+function pickUpWorkout() {
+  const clock = workoutClock();
+  if (!state.profile || !clock || clock.pausedAt) return;
+  // Started this morning and never finished is not "between sets": Home offers to resume.
+  if (Date.now() - clock.start > 4 * 3600e3) return;
+  if (onDate("quests").some((q) => q.kind === "training")) return;
+  if (!context().plan.items.length) return;
+  page = "training";
+  focusMission = true;
+  try {
+    const until = Number(localStorage.getItem(REST_KEY));
+    if (until > Date.now()) restUntil = until;
+  } catch {
+    /* no countdown to restore */
+  }
+}
+/** The records did not open. They are probably still on the phone, so say that, and never
+ * show the registration screens on top of them. */
+async function bootFailed(e) {
+  console.error(e);
+  // The header's buttons would try to read or save records.
+  for (const id of ["language", "gear", "drawer", "player-link", "hunter-id"]) {
+    const x = document.getElementById(id);
+    if (x) x.hidden = true;
+  }
+  document.getElementById("onboard")?.remove();
+  if (/^th\b/i.test(navigator.language)) state.lang = "th";
+  failureScreen(e, null);
+  // The records can be read but one of them no longer passes the checks: let the player
+  // keep a copy before anything else is tried.
+  const doc = await storedDocument().catch(() => null);
+  if (!doc) return;
+  if (doc.lang === "th" || doc.lang === "en") state.lang = doc.lang;
+  failureScreen(e, doc);
+}
+function failureScreen(e, doc) {
+  document.documentElement.lang = state.lang;
+  main.replaceChildren();
+  const b = box(main, t("Your records did not open", "เปิดข้อมูลของคุณไม่ได้"), true);
+  b.id = "boot-failed";
+  msg(
+    b,
+    t(
+      "Nothing has been deleted. Close the app completely, then open it again.",
+      "ข้อมูลยังไม่ถูกลบ ลองปิดแอปให้สนิทแล้วเปิดใหม่",
+    ),
+  );
+  btn(b, t("Try again", "ลองใหม่"), () => location.reload(), true);
+  if (!doc) return;
+  msg(
+    b,
+    t(
+      "If it keeps happening, save a copy of your records and send it with a screenshot of this page to the person who gave you the app. Do not erase the app: the records are inside it.",
+      "ถ้ายังเปิดไม่ได้ ให้เก็บสำเนาข้อมูลไว้ แล้วส่งไฟล์กับภาพหน้านี้ให้คนที่ให้แอปมา อย่าเพิ่งลบแอป เพราะข้อมูลอยู่ในนั้น",
+    ),
+  );
+  btn(b, t("Save a copy of my records", "เก็บสำเนาข้อมูล"), () =>
+    handOver(JSON.stringify(doc), "self-leveling-rescue.json"),
+  );
+  el("small", b, String(e?.message ?? e), "muted");
+}
+/** Version of the service worker now in charge, e.g. "0418dd"; "" when it does not say. */
+function workerBuild() {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = (e) => resolve(String(e.data).slice(-12, -6));
+    setTimeout(() => resolve(""), 1500);
+    navigator.serviceWorker.controller?.postMessage("self-leveling-version", [
+      port2,
+    ]);
+  });
+}
+/** Something a reload would interrupt: a running workout, typing, an open window, or
+ * registration. */
+function busy() {
+  const clock = workoutClock();
+  return (
+    (Boolean(clock) && !clock.pausedAt) ||
+    typedFields().length > 0 ||
+    openWindows.length > 0 ||
+    Boolean(document.getElementById("onboard"))
+  );
 }
 let swReg = null;
 let updateReady = false;
@@ -5168,7 +5905,7 @@ let updateReady = false;
 // version every time the app comes back to the screen.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
-  if (updateReady) return location.reload();
+  if (updateReady && !busy()) return location.reload();
   if (navigator.onLine) swReg?.update().catch(() => {});
 });
 document.addEventListener("visibilitychange", async () => {
@@ -5177,6 +5914,36 @@ document.addEventListener("visibilitychange", async () => {
     date = liveDate();
     state = await transact();
     render();
+    // A new week can start while the app sleeps, not only on a cold start.
+    if (state.profile && !openWindows.length) pendingWeekly();
   }
 });
+setInterval(() => {
+  if (!document.hidden && state.profile && date !== liveDate() && !busy())
+    newDay();
+}, 60e3);
+// "42,5": Chrome drops the comma on English and Thai phones and keeps 425. Turn it into a
+// decimal point. Safari reads the comma itself, so it is left alone there.
+if ("userAgentData" in navigator)
+  document.addEventListener(
+    "beforeinput",
+    (e) => {
+      const i = /** @type {HTMLInputElement} */ (e.target);
+      if (i.type !== "number" || !e.data?.includes(",")) return;
+      e.preventDefault();
+      document.execCommand("insertText", false, e.data.replace(",", "."));
+    },
+    true,
+  );
+// Messages clear themselves; a saved line that stays for the whole workout hides the page.
+let noticeTimer;
+new MutationObserver(() => {
+  clearTimeout(noticeTimer);
+  if (!notice.textContent) return;
+  const reading = 3500 + notice.textContent.length * 45;
+  noticeTimer = setTimeout(() => {
+    notice.textContent = "";
+    notice.classList.remove("celebrate");
+  }, reading);
+}).observe(notice, { childList: true, characterData: true, subtree: true });
 boot();

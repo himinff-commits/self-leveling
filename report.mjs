@@ -9,7 +9,7 @@ import { bodyweightIds } from "./exercises.mjs";
 export const WEEKLY_GAIN = {
   beginner: 0.025,
   intermediate: 0.01,
-  experienced: 0.005,
+  advanced: 0.005,
 };
 
 /** Heavy free-weight lifts where repeated sets to failure add injury risk and fatigue. */
@@ -48,13 +48,18 @@ const daysBetween = (a, b) =>
 /**
  * @param {{ date: string, plan: { day: string, items: any[] }, sets: any[], library: any[],
  *   bodyweight: number, level?: string, readiness: any, increment: number, minutes?: number,
- *   deload?: boolean }} o
+ *   deload?: boolean, reduced?: boolean, skip?: (date: string) => boolean }} o
+ *   deload: a light week; reduced: fewer sets because of that day's check-in (neither is
+ *   graded); skip: earlier dates that were easier on purpose and are no yardstick.
  */
 export function sessionReport(o) {
   const { date, plan, library, bodyweight } = o;
   const gain = WEEKLY_GAIN[o.level ?? "beginner"] ?? WEEKLY_GAIN.beginner;
   const todays = o.sets.filter((s) => s.date === date && working(s));
-  const earlier = o.sets.filter((s) => s.date < date && working(s));
+  const past = o.sets.filter((s) => s.date < date && working(s));
+  const normal = o.skip ? past.filter((s) => !o.skip?.(s.date)) : past;
+  /** @type {Set<string>} */
+  const inPlan = new Set();
   const items = plan.items.map((item) => {
     const ids = itemSetIds(plan, item, library);
     const mine = todays.filter((s) => ids.has(s.exercise));
@@ -63,17 +68,20 @@ export function sessionReport(o) {
       [...ids]
         .map((id) => [id, mine.filter((s) => s.exercise === id).length])
         .sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[0] ?? item.id;
+    for (const id of ids) inPlan.add(id);
     const sameToday = mine.filter((s) => s.exercise === used);
-    const history = earlier.filter((s) => s.exercise === used);
+    const all = past.filter((s) => s.exercise === used);
+    const usual = normal.filter((s) => s.exercise === used);
+    const history = usual.length ? usual : all;
     const lastDate = history.reduce((d, s) => (s.date > d ? s.date : d), "");
     const prevSets = history.filter((s) => s.date === lastDate);
     const now = best(sameToday, bodyweight);
     const prev = prevSets.length ? best(prevSets, bodyweight) : null;
-    const allTime = best(history, bodyweight).e1rm;
-    let status = "new",
+    const allTime = best(all, bodyweight).e1rm;
+    let status = mine.length ? "new" : "skipped",
       change = null,
       expected = null;
-    if (prev && now.e1rm) {
+    if (prev?.e1rm && now.e1rm) {
       const weeks = Math.min(2, Math.max(0.5, daysBetween(date, lastDate) / 7));
       expected = gain * weeks;
       change = now.e1rm / prev.e1rm - 1;
@@ -89,9 +97,14 @@ export function sessionReport(o) {
     const own = library.find((e) => e.id === used);
     // Progress is judged against the phase's rep range when the plan sets one.
     const exercise = own && item.range ? { ...own, range: item.range } : own;
+    // The advice looks at every working set, flagged ones too: pain or poor technique
+    // must not read as "keep going".
+    const tried = o.sets.filter(
+      (s) => s.date === date && s.exercise === used && !s.warmup,
+    );
     const action = exercise
       ? progression(
-          sameToday,
+          tried,
           exercise,
           item.count,
           o.readiness,
@@ -99,7 +112,6 @@ export function sessionReport(o) {
           item.rir,
         )
       : "unknown";
-    const top = sameToday.at(-1)?.load ?? 0;
     return {
       base: item.base,
       id: used,
@@ -110,45 +122,44 @@ export function sessionReport(o) {
       change,
       expected,
       status,
-      pr: Boolean(history.length && now.e1rm > allTime + 1e-9),
+      pr: Boolean(all.length && now.e1rm > allTime + 1e-9),
       next: {
         action,
         load: exercise
-          ? nextLoad(sameToday, exercise, action, o.increment)
-          : top,
+          ? nextLoad(tried, exercise, action, o.increment)
+          : (tried.at(-1)?.load ?? 0),
       },
     };
   });
   const planned = plan.items.reduce((a, i) => a + i.count, 0);
   const done = items.reduce((a, i) => a + Math.min(i.count, i.sets), 0);
-  const counted = new Set(items.flatMap((i) => [i.id]));
+  const counted = new Set(items.map((i) => i.id));
+  // Everything lifted for the plan, sets done before a machine swap included.
   const volume = Math.round(
     volumeOf(
-      todays.filter((s) => counted.has(s.exercise)),
+      todays.filter((s) => inPlan.has(s.exercise)),
       bodyweight,
     ),
   );
   // Previous session: the latest earlier date that used at least half of today's exercises.
-  const prevDate = [
-    ...new Set(
-      earlier.filter((s) => counted.has(s.exercise)).map((s) => s.date),
-    ),
-  ]
-    .sort()
-    .reverse()
-    .find(
-      (d) =>
-        new Set(
-          earlier
-            .filter((s) => s.date === d && counted.has(s.exercise))
-            .map((s) => s.exercise),
-        ).size >=
-        counted.size / 2,
-    );
+  const lastLike = (sets) =>
+    [...new Set(sets.map((s) => s.date))]
+      .sort()
+      .reverse()
+      .find(
+        (d) =>
+          new Set(
+            sets
+              .filter((s) => s.date === d && counted.has(s.exercise))
+              .map((s) => s.exercise),
+          ).size >=
+          counted.size / 2,
+      );
+  const prevDate = lastLike(normal) ?? lastLike(past);
   const prevVolume = prevDate
     ? Math.round(
         volumeOf(
-          earlier.filter((s) => s.date === prevDate && counted.has(s.exercise)),
+          past.filter((s) => s.date === prevDate && inPlan.has(s.exercise)),
           bodyweight,
         ),
       )
@@ -158,7 +169,7 @@ export function sessionReport(o) {
     ? rirSets.reduce((a, s) => a + s.rir, 0) / rirSets.length
     : null;
   const targetRir = plan.items[0]?.rir ?? 3;
-  const counts = { up: 0, same: 0, down: 0, new: 0 };
+  const counts = { up: 0, same: 0, down: 0, new: 0, skipped: 0 };
   for (const i of items)
     counts[
       i.status === "fast" || i.status === "met"
@@ -167,7 +178,7 @@ export function sessionReport(o) {
           ? "same"
           : i.status
     ]++;
-  const compared = items.filter((i) => i.status !== "new");
+  const compared = items.filter((i) => i.change !== null);
   const complete = planned > 0 && done >= planned;
   const fast = compared.filter((i) => i.status === "fast").length;
   const up = counts.up;
@@ -188,8 +199,10 @@ export function sessionReport(o) {
             ? "harder"
             : "on";
   const rirOk = rir === "on" || rir === "harder";
-  // A light week is not graded: lower effort by design says nothing about progress.
-  const grade = o.deload
+  // A light week or a reduced day is not graded: lower effort by design says nothing
+  // about progress.
+  const easier = o.deload || o.reduced;
+  const grade = easier
     ? "—"
     : !complete
       ? "C"
@@ -221,6 +234,7 @@ export function sessionReport(o) {
     prs: items.filter((i) => i.pr),
     baseline: !compared.length,
     deload: Boolean(o.deload),
+    reduced: Boolean(o.reduced),
     grade,
   };
 }
@@ -241,15 +255,18 @@ const OFF_DAYS = new Set(["rest", "recovery"]);
  * `prevStart` names the week the comparison uses (the latest earlier week with training
  * that was not a light week); `skipDates` are light-week days left out of the per-exercise
  * baseline; `excused` counts planned days the readiness check-in turned into rest days;
- * `deload` marks a light week (fewer sets and reps are planned, so nothing reads as a drop).
+ * `deload` marks a light week (fewer sets and reps are planned, so nothing reads as a drop);
+ * `from` is the player's first day: earlier days of that week were not missed.
  * @param {{ start: string, week: string[], sessions: any[], prevSessions: any[],
  *   sets: any[], library: any[], bodyweight: number, xp?: number, prevStart?: string,
- *   skipDates?: string[], excused?: number, deload?: boolean }} o
+ *   skipDates?: string[], excused?: number, deload?: boolean, from?: string }} o
  */
 export function weeklyReport(o) {
   const { start, sessions, library, bodyweight } = o;
   const end = addDays(start, 6);
-  const plannedDays = o.week.filter((m) => !OFF_DAYS.has(m)).length;
+  const plannedDays = o.week.filter(
+    (m, i) => !OFF_DAYS.has(m) && addDays(start, i) >= (o.from ?? ""),
+  ).length;
   const doneDays = sessions.length;
   const excused = o.excused ?? 0;
   const skip = new Set(o.skipDates ?? []);
