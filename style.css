@@ -5312,6 +5312,12 @@ html[lang="th"]
   margin: 0.4rem 0;
   line-height: 1.6;
 }
+#app-version {
+  padding: 0.6rem 0;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .plan-actions {
   display: flex;
   flex-wrap: wrap;

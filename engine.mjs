@@ -133,6 +133,17 @@ export function isUpperFocus(week) {
   const lifting = (week ?? []).filter((m) => m !== "rest" && m !== "recovery");
   return lifting.length > 0 && lifting.every((m) => HARD_DAYS.has(m));
 }
+/** The upper-body plan is shown only on a phone that opened it (`upperFocusOpen`), or one
+ * already using any of it, so nobody loses the way back. Screens ask this before showing
+ * the plan, its day types or its studies. */
+export const seesUpperFocus = (s) =>
+  Boolean(s?.upperFocusOpen || s?.upperFocus) ||
+  Boolean(s?.profile?.week?.some((m) => HARD_DAYS.has(m)));
+/** Day types to offer in the weekly schedule. */
+export const dayChoices = (s) =>
+  [...Object.keys(days), "recovery", "rest"].filter(
+    (m) => !HARD_DAYS.has(m) || seesUpperFocus(s),
+  );
 /** Session types that are lifting days (everything except recovery and rest). */
 export const trainingDays = Object.keys(days);
 /** Starting week for a number of gym days (Monday first; Sunday stays a rest day).

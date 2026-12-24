@@ -860,3 +860,10 @@ export const references = [
   verificationStatus: "Publication record and findings checked",
   reviewedAt: "2026-11-24",
 }));
+/** Studies to list: the ones that only serve the upper-body plan show where the plan does. */
+export const shownStudies = (list, plan) =>
+  list.filter(
+    (r) =>
+      plan ||
+      !(r.rules.length && r.rules.every((x) => x === "training.upperfocus")),
+  );

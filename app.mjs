@@ -27,6 +27,8 @@ import {
   weekFor,
   upperFocusWeek,
   isUpperFocus,
+  seesUpperFocus,
+  dayChoices,
   thirdSetOn,
   weekVolume,
   RAMP_DAYS,
@@ -86,7 +88,7 @@ import {
   bodyweightBest,
   bodyweightText,
 } from "./rank.mjs";
-import { references } from "./evidence.mjs";
+import { references, shownStudies } from "./evidence.mjs";
 import { evidenceTh, designTh, confidenceTh } from "./evidence-th.mjs";
 import { planWhy } from "./plan-why.mjs";
 import {
@@ -4169,7 +4171,7 @@ function science() {
       "ผลงานวิจัยและข้อจำกัด ชื่องานวิจัยคงไว้เป็นภาษาต้นฉบับเพื่อให้ค้นต่อได้ ค่าเกณฑ์ของระบบเป็นการออกแบบทางวิศวกรรม",
     ),
   );
-  for (const r of references) {
+  for (const r of shownStudies(references, seesUpperFocus(state))) {
     const d = el("details", main);
     const th = state.lang === "th" ? evidenceTh[r.id] : null;
     el("summary", d, r.year + " · " + r.title);
@@ -5394,7 +5396,7 @@ function weekEditor(parent) {
       head,
       "day" + i,
       "",
-      Object.entries(days).map(([k, pair]) => [k, t(...pair)]),
+      dayChoices(state).map((k) => [k, t(...days[k])]),
       mode,
     );
     pick.setAttribute("aria-label", names[i]);
@@ -5675,6 +5677,40 @@ function upperFocusBox(parent) {
   btn(pick, t("Use most growth", "ใช้แบบเน้นโตสุด"), () => start(true), true);
   btn(pick, t("Use 2 sets", "ใช้แบบ 2 เซต"), () => start(false));
 }
+let versionTaps = { n: 0, at: 0 };
+/** Seven quick taps on the version number show the upper-body plan on this phone, or hide
+ * it again while it is not in use. The app has no accounts, so this is how one player
+ * keeps the plan to themselves. */
+function tapVersion() {
+  if (!state.profile) return;
+  const now = Date.now();
+  versionTaps = {
+    n: now - versionTaps.at < 1500 ? versionTaps.n + 1 : 1,
+    at: now,
+  };
+  if (versionTaps.n < 7) return;
+  versionTaps.n = 0;
+  // While the plan is in use it stays open, so its way back never disappears.
+  const using = seesUpperFocus({ ...state, upperFocusOpen: false });
+  const open = using || !state.upperFocusOpen;
+  save((s) => {
+    s.upperFocusOpen = open;
+  })
+    .then(() => {
+      const shown = document.getElementById("upper-focus");
+      shown?.scrollIntoView({ block: "start" });
+      notice.textContent = shown
+        ? t(
+            "The upper-body plan is shown on this phone.",
+            "แสดงแผนเน้นช่วงบนในเครื่องนี้แล้ว",
+          )
+        : t(
+            "The upper-body plan is hidden on this phone.",
+            "ซ่อนแผนเน้นช่วงบนในเครื่องนี้แล้ว",
+          );
+    })
+    .catch(notSaved);
+}
 function settings() {
   const p = state.profile || defaults;
   // The first weigh-in is the starting weight (registration writes it).
@@ -5887,7 +5923,7 @@ function settings() {
     },
   );
   if (state.profile) {
-    upperFocusBox(main);
+    if (seesUpperFocus(state)) upperFocusBox(main);
     weekEditor(main);
   }
   const effect = box(main, t("Interface effects", "เอฟเฟกต์หน้าจอ"));
@@ -6011,7 +6047,9 @@ function settings() {
       "รุ่นนี้ยังไม่มีโค้ช AI การสแกนภาพ การซิงก์ และการเชื่อมต่อนาฬิกา",
     ),
   );
-  msg(data, t("App version ", "เวอร์ชันแอป ") + buildId);
+  const version = msg(data, t("App version ", "เวอร์ชันแอป ") + buildId);
+  version.id = "app-version";
+  version.onclick = tapVersion;
 }
 document.getElementById("language").onclick = () =>
   save((s) => {

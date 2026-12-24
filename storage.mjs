@@ -135,6 +135,8 @@ export function validate(s) {
     throw Error("Invalid interface settings.");
   if (s?.bwLifts !== undefined && typeof s.bwLifts !== "boolean")
     throw Error("Invalid interface settings.");
+  if (s?.upperFocusOpen !== undefined && typeof s.upperFocusOpen !== "boolean")
+    throw Error("Invalid interface settings.");
   const iso = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
   if (
     s?.deload !== undefined &&
