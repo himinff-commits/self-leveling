@@ -583,8 +583,8 @@ export function renderTransformation({
       more,
       "p",
       t(
-        "Saving a preset reorders your training days so its focus muscles come first, from 4 gym days a week. Self-defined and custom projects keep the balanced split. Pick which weekday runs which session in Settings.",
-        "เมื่อบันทึกโปรเจกต์ ตารางฝึกจะจัดลำดับใหม่ให้กล้ามเนื้อที่เน้นมาก่อน (เมื่อเข้ายิม 4 วันขึ้นไป) โปรเจกต์กำหนดเองใช้ตารางแบบสมดุล เลือกว่าวันไหนฝึกอะไรได้ที่หน้าตั้งค่า",
+        "Saving a preset reorders your training days so its focus muscles come first. Self-defined and custom projects keep the balanced split. Pick which weekday runs which session in Settings.",
+        "เมื่อบันทึกโปรเจกต์ ตารางฝึกจะจัดลำดับใหม่ให้กล้ามเนื้อที่เน้นมาก่อน โปรเจกต์กำหนดเองใช้ตารางแบบสมดุล เลือกว่าวันไหนฝึกอะไรได้ที่หน้าตั้งค่า",
       ),
       "muted",
     );

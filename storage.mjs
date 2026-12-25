@@ -1,9 +1,12 @@
 import { validProject } from "./transformation.mjs";
 import { numberIn, isoDay, trainingDays } from "./engine.mjs";
 const modes = [...trainingDays, "rest", "recovery"];
+/** A phone set to Thai starts in Thai; everyone can switch on the first window. */
+const deviceLang = () =>
+  /^th\b/i.test(globalThis.navigator?.language ?? "") ? "th" : "en";
 export const fresh = () => ({
   version: 1,
-  lang: "en",
+  lang: deviceLang(),
   profile: null,
   recovery: [],
   sets: [],
@@ -58,6 +61,8 @@ const weekOk = (w) =>
 const checks = {
   recovery: (r) =>
     (r.quality == null || numberIn(r.quality, 1, 5)) &&
+    // The score that kept the full plan when this was answered (see FULL_PLAN).
+    (r.fullFrom === undefined || numberIn(r.fullFrom, 60, 100)) &&
     num(r, {
       sleep: [0, 24],
       energy: [0, 10],
@@ -72,6 +77,8 @@ const checks = {
     bool(r, ["technique", "warmup", "pain"]),
   meals: (r) =>
     (r.fiber == null || numberIn(r.fiber, 0, 150)) &&
+    // Calories the player typed; without them the grams are counted (see calories()).
+    (r.kcal == null || numberIn(r.kcal, 0, 10000)) &&
     str(r.name) &&
     num(r, {
       protein: [0, 500],

@@ -148,7 +148,8 @@ export const dayChoices = (s) =>
 export const trainingDays = Object.keys(days);
 /** Starting week for a number of gym days (Monday first; Sunday stays a rest day).
  * 1–3 days: full body, never two days in a row. 4: the upper/lower split.
- * 5–6: the split plus focus days. 7 is capped at 6 so one rest day remains. */
+ * 5–6: the split plus a focus day; with six days upper and lower body alternate, so no
+ * muscle works two days in a row. 7 is capped at 6 so one rest day remains. */
 export function weekFor(n = 4) {
   const R = "recovery";
   switch (Number.isInteger(n) ? Math.max(0, Math.min(7, n)) : 4) {
@@ -164,7 +165,15 @@ export function weekFor(n = 4) {
       return ["upperA", "lowerA", R, "upperB", "lowerB", "focus", "rest"];
     case 6:
     case 7:
-      return ["upperA", "lowerA", "focus", "upperB", "lowerB", "focus", "rest"];
+      return [
+        "upperA",
+        "lowerA",
+        "focus",
+        "lowerB",
+        "upperB",
+        "lowerA",
+        "rest",
+      ];
     default:
       return [...schedule];
   }
@@ -172,9 +181,40 @@ export function weekFor(n = 4) {
 /** Each transformation project reorders the shared split so its focus muscles come first
  * (the first two lifts of a day get the extra set from phase 1) and adds one focus lift.
  * The weekly layout itself stays player-defined in Settings. */
+/** The six-day week given out until 25 December 2026: its focus day and Upper B, one day
+ * apart, train the same muscles. Players who have it are offered the new order. */
+export const isOldSixDays = (week) =>
+  week?.join() === "upperA,lowerA,focus,upperB,lowerB,focus,rest";
 export const projectPrograms = {
   toji: {
     focus: ["Lats", "Side delts", "ปีกหลัง", "ไหล่ข้าง"],
+    fullA: [
+      "lat-pulldown",
+      "cable-lateral-raise",
+      "squat",
+      "bench-press",
+      "leg-curl",
+      "single-arm-cable-pulldown",
+      "cable-crunch",
+    ],
+    fullB: [
+      "lat-biased-row",
+      "dumbbell-lateral-raise",
+      "romanian-deadlift",
+      "incline-dumbbell-press",
+      "chest-supported-row",
+      "leg-extension",
+      "cable-curl",
+    ],
+    fullC: [
+      "neutral-grip-pulldown",
+      "machine-lateral-raise",
+      "leg-press",
+      "machine-chest-press",
+      "cable-row",
+      "reverse-pec-deck",
+      "triceps-pushdown",
+    ],
     focusDay: [
       "single-arm-cable-pulldown",
       "cable-lateral-raise",
@@ -203,13 +243,41 @@ export const projectPrograms = {
   },
   jinwoo: {
     focus: ["Back", "Core", "หลัง", "แกนกลาง"],
+    fullA: [
+      "lat-pulldown",
+      "chest-supported-row",
+      "squat",
+      "bench-press",
+      "leg-curl",
+      "cable-crunch",
+      "cable-lateral-raise",
+    ],
+    fullB: [
+      "chest-supported-row",
+      "romanian-deadlift",
+      "hanging-leg-raise",
+      "incline-dumbbell-press",
+      "leg-extension",
+      "dumbbell-lateral-raise",
+      "cable-curl",
+    ],
+    fullC: [
+      "neutral-grip-pulldown",
+      "cable-row",
+      "leg-press",
+      "machine-chest-press",
+      "cable-crunch",
+      "reverse-pec-deck",
+      "triceps-pushdown",
+    ],
+    // No core here: it follows Lower B, which trains it. Both lower days carry two core lifts.
     focusDay: [
       "lat-biased-row",
-      "hanging-leg-raise",
       "cable-row",
-      "cable-crunch",
-      "dumbbell-lateral-raise",
       "neutral-grip-pulldown",
+      "dumbbell-lateral-raise",
+      "rear-delt-cable-fly",
+      "cable-curl",
     ],
     upperA: [
       "lat-pulldown",
@@ -228,23 +296,58 @@ export const projectPrograms = {
       "rear-delt-cable-fly",
       "cable-curl",
     ],
-    lowerA: ["squat", "cable-crunch", "leg-curl", "calf-raise"],
+    lowerA: [
+      "squat",
+      "cable-crunch",
+      "leg-curl",
+      "calf-raise",
+      "hanging-leg-raise",
+    ],
     lowerB: [
       "romanian-deadlift",
       "hanging-leg-raise",
       "leg-press",
       "leg-extension",
+      "cable-crunch",
     ],
   },
   baki: {
     focus: ["Legs", "Arms", "ขา", "แขน"],
-    focusDay: [
-      "hack-squat",
-      "hammer-curl",
+    fullA: [
+      "squat",
       "leg-curl",
+      "bench-press",
+      "lat-pulldown",
+      "hammer-curl",
+      "cable-lateral-raise",
+      "cable-crunch",
+    ],
+    fullB: [
+      "romanian-deadlift",
+      "leg-extension",
+      "incline-dumbbell-press",
+      "chest-supported-row",
       "overhead-triceps-extension",
-      "calf-raise",
+      "cable-curl",
+      "dumbbell-lateral-raise",
+    ],
+    fullC: [
+      "leg-press",
+      "leg-curl",
+      "machine-chest-press",
+      "neutral-grip-pulldown",
+      "triceps-pushdown",
+      "cable-row",
+      "reverse-pec-deck",
+    ],
+    // Arms and shoulders only: it follows Lower B, and the longer lower days carry the legs.
+    focusDay: [
       "incline-dumbbell-curl",
+      "overhead-triceps-extension",
+      "hammer-curl",
+      "triceps-pushdown",
+      "cable-lateral-raise",
+      "rear-delt-cable-fly",
     ],
     upperA: [
       "lat-pulldown",
@@ -279,6 +382,33 @@ export const projectPrograms = {
   },
   wayne: {
     focus: ["Chest", "Upper back", "อก", "หลังส่วนบน"],
+    fullA: [
+      "bench-press",
+      "chest-supported-row",
+      "squat",
+      "lat-pulldown",
+      "leg-curl",
+      "cable-lateral-raise",
+      "cable-crunch",
+    ],
+    fullB: [
+      "incline-dumbbell-press",
+      "chest-supported-row",
+      "romanian-deadlift",
+      "cable-fly",
+      "leg-extension",
+      "dumbbell-lateral-raise",
+      "cable-curl",
+    ],
+    fullC: [
+      "machine-chest-press",
+      "cable-row",
+      "leg-press",
+      "neutral-grip-pulldown",
+      "cable-fly",
+      "reverse-pec-deck",
+      "triceps-pushdown",
+    ],
     focusDay: [
       "incline-smith-press",
       "chest-supported-row",
@@ -336,6 +466,12 @@ export function shiftDay(date, n) {
   d.setDate(d.getDate() + n);
   return isoDay(d);
 }
+/** The score from which a check-in keeps every planned set. It was 80 until 25 December
+ * 2026, which halved the workout after an honest ordinary evening (7 h of sleep, normal
+ * energy, a little sore: 73–78). A check-in stores the line it was answered under
+ * (`fullFrom`); one without it keeps 80, so a day already done never changes. */
+export const FULL_PLAN = 70;
+const FIRST_FULL_PLAN = 80;
 export function readiness(r, history = []) {
   if (r?.warning || r?.pain) return { mode: "stop", score: null };
   if (
@@ -364,7 +500,7 @@ export function readiness(r, history = []) {
       ? "reassess"
       : score < 60
         ? "recover"
-        : score < 80 || r.decline
+        : score < (r.fullFrom ?? FIRST_FULL_PLAN) || r.decline
           ? "reduce"
           : "ready",
   };
@@ -490,7 +626,8 @@ export function weekVolume(library, week, third = false, ref = "") {
     for (const { id, count } of plan.items) {
       const e = library.find((x) => x.id === id);
       for (const m of [e.primary, ...e.secondary]) {
-        const v = (muscles[m] ??= { direct: 0, all: 0, peak: 0 });
+        muscles[m] ??= { direct: 0, all: 0, peak: 0 };
+        const v = muscles[m];
         const n = m === e.primary ? count : count / 2;
         if (m === e.primary) v.direct += count;
         v.all += n;
@@ -709,6 +846,62 @@ export function nextLoad(sets, exercise, action, increment = 2.5) {
     return cents(Math.max(0, top - loadStep(exercise, top, increment)));
   return top;
 }
+/** What the set form on the workout card starts with. `own`: today's sets of this exercise,
+ * oldest first; `last`: the sets of its last session; `advised`: the load that session leads
+ * to (undefined after a long break, after pain, or when there is none). A weight is only
+ * offered when the player lifted it before; a bodyweight move starts with nothing added.
+ * Reps and reserve are never guessed: open for the first set, then the last set's.
+ * `stepFrom` is where − and + begin while the reps are open, and `same` is what one tap on
+ * "same as last set" saves (null when there is nothing whole to repeat). */
+export function setStart({
+  own,
+  advised = undefined,
+  last = [],
+  range,
+  bodyweight = false,
+}) {
+  const before = own.at(-1);
+  return {
+    load: before?.load ?? advised ?? (bodyweight && !last.length ? 0 : null),
+    reps: before?.reps ?? null,
+    rir: before?.rir ?? null,
+    stepFrom:
+      before?.reps ?? (last[own.length] ?? last.at(-1))?.reps ?? range[0],
+    same:
+      before && !before.pain && Number.isFinite(before.rir)
+        ? { load: before.load, reps: before.reps, rir: before.rir }
+        : null,
+  };
+}
+/** − (way -1) and + (way 1) on a weight: one step of the exercise's own equipment. */
+export const stepLoad = (load, way, exercise, increment = 2.5) =>
+  cents(
+    Math.min(
+      1000,
+      Math.max(0, load + way * loadStep(exercise, load, increment)),
+    ),
+  );
+/** − and + on the reps: one at a time, or five seconds of a hold. */
+export const stepReps = (reps, way, exercise) =>
+  Math.min(
+    100,
+    Math.max(
+      1,
+      Math.round(reps) + way * (exercise?.unit === "seconds" ? 5 : 1),
+    ),
+  );
+/** Reps left are picked as 0 1 2 3 or 4+. "4 or more" is the plan's own number when it asks
+ * for more than 4 (light days), so an easy day does not read as harder than planned. */
+export const rirPicked = (choice, target = 3) =>
+  choice < 4 ? choice : Math.max(4, target);
+/** The choice that stands for a recorded reserve (records hold 0 to 10), or null. */
+export const rirShown = (rir) =>
+  Number.isFinite(rir) ? Math.min(4, Math.round(rir)) : null;
+/** Reps to look for a first weight with: the middle of the range, in fives when it is high. */
+export const firstLoadReps = (range) => {
+  const middle = (range[0] + range[1]) / 2;
+  return middle < 15 ? Math.round(middle) : Math.round(middle / 5) * 5;
+};
 export function volume(sets, library) {
   const totals = {};
   for (const s of sets) {
@@ -900,7 +1093,29 @@ export function intakeRange(burn, goal, level = "beginner") {
       ? [r(burn + surplus - 100), r(burn + surplus + 100)]
       : [r(burn - 100), r(burn + 100)];
 }
-export const calories = (m) => 4 * m.protein + 4 * m.carbs + 9 * m.fat;
+/** Energy of a meal: the calories the player typed, otherwise 4/4/9 from its grams. Everything
+ * that counts calories asks here. */
+export const calories = (m) =>
+  m.kcal ?? 4 * m.protein + 4 * m.carbs + 9 * m.fat;
+/** Meals to offer again: every name once, with the numbers it had last time. The most used of
+ * the four weeks before `today` come first, then the latest. Today's own meals do not change
+ * the order, so the list keeps still while an evening's meals are logged. */
+export function usualMeals(meals, today, max = 6) {
+  const from = shiftDay(today, -28);
+  const found = new Map();
+  for (const meal of meals) {
+    if (meal.date > today) continue;
+    const name = meal.name.trim().replace(/\s+/g, " ").toLowerCase();
+    const seen = found.get(name) ?? { uses: 0, meal };
+    if (meal.date >= from && meal.date < today) seen.uses += 1;
+    if (meal.date >= seen.meal.date) seen.meal = meal;
+    found.set(name, seen);
+  }
+  return [...found.values()]
+    .sort((a, b) => b.uses - a.uses || b.meal.date.localeCompare(a.meal.date))
+    .slice(0, max)
+    .map((x) => x.meal);
+}
 export function weekMean(logs, end) {
   const weights = logs.filter(
     (x) => x.date <= end && x.date >= shiftDay(end, -6),
@@ -909,27 +1124,54 @@ export function weekMean(logs, end) {
     ? weights.reduce((a, b) => a + b.weight, 0) / weights.length
     : null;
 }
-/** What 14 days of weigh-ins and complete meal logs say about the calorie target, for the
- * goal the player chose. Compares the 7-day average weight with the week before; the
- * cut-offs are app rules: losing fat 0.25–1 % a week, holding within 0.5 %, gaining from
- * 0.25 % (less when the pace planned for the player's training age is slower) to 0.5 %.
- * "loss" is weight going down while the goal is to gain. */
-export function calorieReview(logs, meals, p, end) {
-  const prior = shiftDay(end, -7),
-    start = shiftDay(end, -13);
-  const days = Array.from({ length: 14 }, (_, i) => shiftDay(start, i));
-  if (days.some((day) => !logs.some((m) => m.date === day))) return "moreData";
-  if (
-    days.some((day) => {
-      const total = meals
-        .filter((m) => m.date === day)
-        .reduce((a, m) => a + calories(m), 0);
-      return Math.abs(total - p.kcal) > p.kcal * 0.1;
-    })
-  )
-    return "adherence";
-  const old = weekMean(logs, prior),
-    change = (weekMean(logs, end) - old) / old;
+/** The 14 days before `today`, as the calorie check reads them (today is not over yet).
+ * `weighed` and `logged` count the days with a weigh-in and with food; `enough` allows a few
+ * gaps: 4 weigh-ins in each of the two weeks and food on 10 days. `intake` is the average of
+ * the days with food, `steady` the number of days on today's calorie target, `weekly` the
+ * change of the average weight per 7 days as a share of it, whichever days were weighed. */
+export function reviewDays(logs, meals, p, today, oldTargets = []) {
+  const days = Array.from({ length: 14 }, (_, i) => shiftDay(today, i - 14));
+  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+  const week = (first) => {
+    const seen = logs
+      .map((m) => ({ at: days.indexOf(m.date), weight: m.weight }))
+      .filter((m) => m.at >= first && m.at < first + 7);
+    return {
+      n: seen.length,
+      at: mean(seen.map((m) => m.at)),
+      weight: mean(seen.map((m) => m.weight)),
+    };
+  };
+  const [before, last] = [week(0), week(7)];
+  const eaten = days
+    .map((d) => meals.filter((m) => m.date === d).map(calories))
+    .filter((day) => day.length)
+    .map((day) => day.reduce((a, b) => a + b, 0));
+  return {
+    weighed: before.n + last.n,
+    logged: eaten.length,
+    enough: before.n >= 4 && last.n >= 4 && eaten.length >= 10,
+    intake: Math.round(mean(eaten)),
+    steady: days.filter(
+      (d) => (oldTargets.find((x) => x.to >= d) ?? p).kcal === p.kcal,
+    ).length,
+    weekly:
+      ((last.weight - before.weight) / before.weight) *
+      (7 / (last.at - before.at)),
+    weight: before.weight,
+  };
+}
+/** What the two weeks before today say about the calorie target, for the goal the player
+ * chose. A target is judged after 14 days of its own, and only when the days with food come
+ * within 10 % of it on average. The cut-offs are app rules: losing fat 0.25–1 % a week,
+ * holding within 0.5 %, gaining from 0.25 % (less when the pace planned for the player's
+ * training age is slower) to 0.5 %. "loss" is weight going down while the goal is to gain. */
+export function calorieReview(logs, meals, p, today, oldTargets = []) {
+  const seen = reviewDays(logs, meals, p, today, oldTargets);
+  if (!seen.enough) return "moreData";
+  if (seen.steady < 14) return "newTarget";
+  if (Math.abs(seen.intake - p.kcal) > p.kcal * 0.1) return "adherence";
+  const change = seen.weekly;
   if (p.goal === "cut")
     return change < -0.01
       ? "cutFast"
@@ -944,7 +1186,7 @@ export function calorieReview(logs, meals, p, end) {
       : change > 0.005
         ? "keepUp"
         : "maintain";
-  const planned = (LEVEL[p.level] ?? LEVEL.beginner).gain / old;
+  const planned = (LEVEL[p.level] ?? LEVEL.beginner).gain / seen.weight;
   return change < 0
     ? "loss"
     : change < Math.min(0.0025, 0.7 * planned)
@@ -1373,4 +1615,19 @@ export function swapDays(week, a, b) {
   [out[a], out[b]] = [out[b], out[a]];
   const close = out.some((m, i) => i > 0 && backToBack(out[i - 1], m));
   return { week: out, close };
+}
+/** A rest day for someone who has not trained yet: this week's plan with a session moved to
+ * today. The week's sessions are tried in order; the first one that does not train
+ * tomorrow's muscles is taken (on Sunday tomorrow is next Monday), and when every one does,
+ * the first of the week with `close` set. Null on a training day or without sessions.
+ * @param {string[]} week @param {number} today 0 = Monday @param {string[]} [next] */
+export function firstDayToday(week, today, next = week) {
+  if (isTraining(week[today])) return null;
+  const plans = week.flatMap((mode, i) => {
+    if (!isTraining(mode)) return [];
+    const moved = swapDays(week, today, i).week;
+    const tomorrow = today === 6 ? next[0] : moved[today + 1];
+    return [{ session: mode, week: moved, close: backToBack(mode, tomorrow) }];
+  });
+  return plans.find((p) => !p.close) ?? plans[0] ?? null;
 }

@@ -26,11 +26,13 @@ export function passes(dx, ms, width, lastDx = dx) {
 const scrollsSideways = (e) =>
   e.scrollWidth > e.clientWidth + 1 &&
   /auto|scroll/.test(getComputedStyle(e).overflowX);
-/** Fields and sideways scrollers keep the finger for themselves. */
+/** The field being typed in, sliders and sideways scrollers keep the finger for themselves.
+ * A field nobody is typing in does nothing with a sideways drag, so the page may have it. */
 function taken(target, main) {
   for (let e = target; e && e !== main; e = e.parentElement)
     if (
-      e.matches("input, select, textarea, [contenteditable]") ||
+      e === document.activeElement ||
+      e.matches("input[type=range], [contenteditable]") ||
       scrollsSideways(e)
     )
       return true;
@@ -147,7 +149,11 @@ export function watchSwipe({ main, dock, page, allowed, unsaved, warn, go }) {
     if (e.cancelable) e.preventDefault();
     const dx = e.changedTouches[0].clientX - x;
     const to = neighbour(from, dx);
-    if (!to || from !== page() || !passes(dx, e.timeStamp - at, innerWidth, last))
+    if (
+      !to ||
+      from !== page() ||
+      !passes(dx, e.timeStamp - at, innerWidth, last)
+    )
       return giveUp();
     if (unsaved()) {
       giveUp();

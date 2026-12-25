@@ -114,11 +114,7 @@ export function sessionTrend(c, parent) {
   const history = sameSession(c, plan);
   if (history.length < 2) return null;
   const b = node(parent, "section", "", "panel trend-panel");
-  node(
-    b,
-    "h2",
-    t("Volume trend · ", "ปริมาณฝึก · ") + t(...days[plan.day]),
-  );
+  node(b, "h2", t("Volume trend · ", "ปริมาณฝึก · ") + t(...days[plan.day]));
   volumeChart(b, history, t, state.lang === "th");
   node(
     b,
@@ -128,10 +124,7 @@ export function sessionTrend(c, parent) {
       fmt(history.at(-1)[1], state.lang === "th") +
       t(" kg", " กก.") +
       " · " +
-      t(
-        history.length + " sessions",
-        history.length + " ครั้งล่าสุด",
-      ),
+      t(history.length + " sessions", history.length + " ครั้งล่าสุด"),
     "muted",
   );
   return b;
@@ -199,8 +192,8 @@ function volumeChart(p, points, t, th) {
   });
   p.append(svg);
 }
-/** Ring for the Daily overview: a silver arc around one figure. */
-function overviewRing(p, label, text, fraction, onClick) {
+/** Ring for the Daily overview: a silver arc around one figure, and what is left of it. */
+function overviewRing(p, label, text, fraction, onClick, left = "") {
   const b = action(p, "", onClick, "ov-ring");
   const ns = "http://www.w3.org/2000/svg",
     svg = document.createElementNS(ns, "svg");
@@ -218,23 +211,135 @@ function overviewRing(p, label, text, fraction, onClick) {
   // A word ("Check in") instead of a figure gets smaller type to fit the ring.
   node(dial, "b", text, /\d/.test(text) ? "" : "word");
   node(b, "span", label, "ov-label");
-  b.setAttribute("aria-label", label + " " + text);
+  if (left) node(b, "span", left, "ov-left");
+  b.setAttribute("aria-label", (label + " " + text + " " + left).trim());
   return b;
 }
+/** Today's workout on Home: what it is, what the check-in made of it and the one thing to do
+ * next. Once the day's mission is claimed it is one line, so what is still open moves up. */
+function todayCard(c, today, top, what, { plan, r }) {
+  const { state, t, go, onDate, days, reasons } = c,
+    th = state.lang === "th";
+  const training = plan.items.length > 0;
+  // A scheduled training day stays locked until today's check-in (or is
+  // suspended by a stop answer); say so instead of calling it a rest day.
+  const scheduled = !["rest", "recovery"].includes(plan.day);
+  const unknown = r.mode === "unknown",
+    cut = c.cut(),
+    dayOne = c.dayOne();
+  const name = t(...days[plan.day]);
+  node(what, "h2", name);
+  const done = onDate("quests")[0];
+  if (done) {
+    const trained = done.kind === "training";
+    today.classList.add("finished");
+    const line = node(
+      what,
+      "p",
+      (trained
+        ? done.partial
+          ? t("Ended early", "จบก่อนครบ")
+          : t("Workout done", "ฝึกเสร็จแล้ว")
+        : t("Rest done", "พักแล้ว")) +
+        (done.minutes ? " · " + done.minutes + t(" min", " นาที") : ""),
+      "today-muscles",
+    );
+    icon(line, "check");
+    action(
+      top,
+      trained ? t("View result", "ดูผล") : t("View plan", "ดูแผน"),
+      trained ? c.result : () => go("training"),
+    );
+    return;
+  }
+  node(
+    what,
+    "p",
+    training
+      ? planRegions(plan, t).join(" · ")
+      : scheduled && unknown
+        ? t("Check in first, then train", "เช็กอินก่อน แล้วค่อยเริ่มฝึก")
+        : scheduled && r.mode === "stop"
+          ? t("Training is paused today", "งดฝึกวันนี้")
+          : scheduled
+            ? // Too tired for it: say so instead of calling it a rest day.
+              t(...reasons[r.mode])
+            : plan.day === "recovery"
+              ? t("Light movement and mobility", "ขยับเบา ๆ และยืดเหยียด")
+              : t("Rest is part of the plan", "วันนี้ไม่ต้องยก พักให้เต็มที่"),
+    "today-muscles",
+  );
+  const history = scheduled ? sameSession(c, plan) : [];
+  if (history.length) {
+    const last = node(top, "div", "", "today-last");
+    node(last, "small", t("Last session", "ครั้งก่อน"));
+    node(last, "strong", fmt(history.at(-1)[1], th) + t(" kg", " กก."));
+  }
+  if (scheduled && history.length >= 2) volumeChart(today, history, t, th);
+  else if (scheduled)
+    node(
+      today,
+      "p",
+      history.length
+        ? t(
+            "One " + name + " logged. The trend appears after the next one.",
+            "เล่น" + name + " ไปแล้ว 1 ครั้ง อีกครั้งเดียวกราฟจะขึ้น",
+          )
+        : t(
+            "No " + name + " yet. Your first one is the mark to beat.",
+            "ยังไม่เคยเล่น" + name + " ครั้งแรกเอาไว้เทียบครั้งต่อไป",
+          ),
+      "today-empty",
+    );
+  if (r.mode === "stop") node(today, "p", t(...reasons.stop), "danger");
+  node(
+    today,
+    "p",
+    training
+      ? plan.items.length +
+          t(" exercises", " ท่า") +
+          " · " +
+          plan.minutes +
+          t(" min", " นาที")
+      : dayOne
+        ? dayOne.about
+        : scheduled && unknown
+          ? t("Sets are planned from your readiness", "เช็กอินแล้วแอปจะจัดเซตให้")
+          : t("No sets planned today", "วันนี้ไม่มีเซตฝึก"),
+    "today-meta",
+  );
+  if (cut) node(today, "p", cut, "cut-note");
+  const [label, next] =
+    training && c.resume
+      ? [t("Resume workout", "ฝึกต่อ"), c.resume]
+      : dayOne
+        ? [dayOne.label, dayOne.start]
+        : unknown
+          ? [t("Check in", "เช็กอิน"), c.checkIn]
+          : training
+            ? [t("View workout", "ดูโปรแกรม"), () => go("training")]
+            : [
+                t("Confirm rest day", "ยืนยันว่าวันนี้พัก") +
+                  " · +" +
+                  QUEST_XP.recovery +
+                  " XP",
+                c.confirmRest,
+              ];
+  // One white button a screen: a card above that asks something has it, and nothing
+  // competes with a safety text.
+  const quiet =
+    r.mode === "stop" || c.main.querySelector(".missed-card .primary");
+  const cta = action(
+    today,
+    label,
+    next,
+    (quiet ? "" : "primary ") + "pill-cta",
+  );
+  icon(cta, "arrow");
+  cta.append(cta.firstElementChild);
+}
 export function command(c) {
-  const {
-      main,
-      state,
-      t,
-      date,
-      go,
-      xp,
-      context,
-      totals,
-      onDate,
-      days,
-      reasons,
-    } = c,
+  const { main, state, t, date, go, xp, context, totals, onDate } = c,
     p = state.profile,
     th = state.lang === "th",
     project = activeProject(state),
@@ -253,14 +358,10 @@ export function command(c) {
     );
     const lv = node(g, "div", "", "lv-row");
     node(lv, "b", "LV " + player.level);
+    // Progress inside this level; the total stands on the player card.
     const into = player.xp % 300;
     meter(lv, into, 300);
-    node(lv, "span", Math.round((100 * into) / 300) + "%", "lv-pct");
-    node(
-      lv,
-      "small",
-      fmt(player.xp, th) + " / " + fmt(player.level * 300, th) + " XP",
-    );
+    node(lv, "small", into + " / 300 XP");
   }
   const columns = node(main, "div", "", "command-layout"),
     left = node(columns, "div", "", "command-primary"),
@@ -319,100 +420,29 @@ export function command(c) {
       "primary pill-cta",
     );
   } else {
-    const { plan, r } = day;
-    const training = plan.items.length > 0;
-    // A scheduled training day stays locked until today's check-in (or is
-    // suspended by a stop answer); say so instead of calling it a rest day.
-    const scheduled = !["rest", "recovery"].includes(plan.day);
-    const gated = scheduled && !training && r.mode === "unknown";
-    const stopped = scheduled && !training && r.mode === "stop";
-    const name = t(...days[plan.day]);
-    node(what, "h2", name);
-    node(
-      what,
-      "p",
-      training
-        ? planRegions(plan, t).join(" · ")
-        : gated
-          ? t("Check in to unlock today’s session", "เช็กอินก่อนเพื่อปลดล็อกการฝึกวันนี้")
-          : stopped
-            ? t("Training is paused today", "งดฝึกวันนี้")
-            : plan.day === "recovery"
-              ? t("Light movement and mobility", "ขยับเบา ๆ และยืดเหยียด")
-              : t("Rest is part of the plan", "การพักคือส่วนหนึ่งของแผน"),
-      "today-muscles",
-    );
-    const history = scheduled ? sameSession(c, plan) : [];
-    if (history.length) {
-      const last = node(top, "div", "", "today-last");
-      node(last, "small", t("Last session", "ครั้งก่อน"));
-      node(last, "strong", fmt(history.at(-1)[1], th) + t(" kg", " กก."));
-    }
-    if (scheduled && history.length >= 2) volumeChart(today, history, t, th);
-    else if (scheduled)
-      node(
-        today,
-        "p",
-        history.length
-          ? t(
-              "One " + name + " logged. The trend appears after the next one.",
-              "บันทึก " + name + " แล้ว 1 ครั้ง กราฟจะขึ้นหลังครั้งถัดไป",
-            )
-          : t(
-              "No " +
-                name +
-                " logged yet. Your first session sets the baseline.",
-              "ยังไม่มีบันทึก " + name + " ครั้งแรกจะเป็นจุดตั้งต้น",
-            ),
-        "today-empty",
-      );
-    if (r.mode === "stop") node(today, "p", t(...reasons.stop), "danger");
-    const done = onDate("quests")[0];
-    node(
-      today,
-      "p",
-      training
-        ? plan.items.length +
-            t(" exercises", " ท่า") +
-            " · " +
-            plan.minutes +
-            t(" min", " นาที")
-        : gated
-          ? t(
-              "Sets are planned from your readiness",
-              "จำนวนเซตจัดตามความพร้อมของคุณ",
-            )
-          : t("No sets planned today", "วันนี้ไม่มีเซตฝึก"),
-      "today-meta",
-    );
-    const cta = action(
-      today,
-      done
-        ? t("View today’s result", "ดูผลวันนี้")
-        : c.resume && training
-          ? t("Resume workout", "ฝึกต่อ")
-          : gated
-            ? t("Check in", "เช็กอิน")
-            : training
-              ? t("View workout", "ดูโปรแกรม")
-              : t("View plan", "ดูแผน"),
-      () =>
-        !done && training && c.resume
-          ? c.resume()
-          : go(gated && !done ? "recovery" : "training"),
-      "primary pill-cta",
-    );
-    icon(cta, "arrow");
-    cta.append(cta.firstElementChild);
+    todayCard(c, today, top, what, day);
   }
-  // Today's list stands right under today's session; the rings follow.
+  // Today's list stands right under today's session; what can wait and the rings follow.
   const quests = node(left, "section", "", "quest-window");
+  c.reminders(left);
   // Daily overview: readiness, energy and protein for the viewed day.
   const total = totals(date);
   const target = p ? nutrition(p, c.currentWeight()) : null;
   const ov = node(left, "section", "", "overview");
   node(ov, "h2", t("Daily overview", "ภาพรวมวันนี้"));
   const rings = node(ov, "div", "", "ov-rings");
+  const leftOf = (now, goal, slack, unit) =>
+    Math.abs(goal - now) <= slack
+      ? t("Goal reached", "ถึงเป้าแล้ว")
+      : now < goal
+        ? t(
+            fmt(goal - now, th) + unit + " left",
+            "เหลือ " + fmt(goal - now, th) + unit,
+          )
+        : t(
+            fmt(now - goal, th) + unit + " over",
+            "เกิน " + fmt(now - goal, th) + unit,
+          );
   const score = day?.r.score;
   overviewRing(
     rings,
@@ -423,7 +453,12 @@ export function command(c) {
         ? t("Stop", "งด")
         : t("Check in", "เช็กอิน"),
     score != null ? score / 100 : 0,
-    () => go(p ? "recovery" : "settings"),
+    () =>
+      !p
+        ? go("settings")
+        : day.r.mode === "unknown"
+          ? c.checkIn()
+          : go("recovery"),
   );
   overviewRing(
     rings,
@@ -431,6 +466,8 @@ export function command(c) {
     fmt(total.kcal, th),
     p ? total.kcal / p.kcal : 0,
     () => go(p ? "food" : "settings"),
+    // Within 10 % is on target, as in the daily quest.
+    p ? leftOf(total.kcal, p.kcal, 0.1 * p.kcal, "") : "",
   );
   overviewRing(
     rings,
@@ -438,6 +475,14 @@ export function command(c) {
     Math.round(total.protein) + t("g", " ก."),
     target ? total.protein / target.protein : 0,
     () => go(p ? "food" : "settings"),
+    target
+      ? leftOf(
+          Math.min(total.protein, target.protein),
+          target.protein,
+          0,
+          t(" g", " ก."),
+        )
+      : "",
   );
   heading(quests, t("Daily quests", "ภารกิจประจำวัน"), "target");
   // The reward shown is the one today's mission gives: 150 for a workout, 100 for rest.
@@ -457,30 +502,30 @@ export function command(c) {
       "training",
     ],
     [
-      t("Meet protein target", "รับโปรตีนตามเป้า"),
+      t("Meet protein target", "กินโปรตีนให้ถึงเป้า"),
       50,
       target && total.protein >= target.protein,
       "food",
     ],
     [
-      t("Meet energy target", "รับพลังงานตามเป้า"),
+      t("Hit your calories", "กินแคลให้ตรงเป้า"),
       50,
       p && Math.abs(total.kcal - p.kcal) <= p.kcal * 0.1,
       "food",
     ],
     [
-      t("Record body measurements", "บันทึกสัดส่วนร่างกาย"),
+      t("Record body measurements", "ชั่งน้ำหนัก วัดตัว"),
       25,
       onDate("measures").length > 0,
-      "status",
+      "",
     ],
   ];
   for (const [name, points, done, route] of items) {
-    // The measurements are logged in the second section of Player status.
+    // Weighing in takes one window, right here.
     const b = action(
       quests,
       "",
-      () => (p ? go(route, route === "status" ? 1 : 0) : go("settings")),
+      () => (!p ? go("settings") : route ? go(route) : c.weighIn()),
       "quest-row",
     );
     b.classList.toggle("done", Boolean(done));
@@ -609,9 +654,10 @@ export function statusHero(c, parent) {
   node(level, "small", t("Player level", "ระดับผู้เล่น"));
   node(level, "b", String(player.level).padStart(2, "0"));
   if (p) node(level, "small", c.dedicationText(true), "dedication");
+  // Progress inside this level, as on Home; the card above shows the total.
   const ex = node(id, "div", "", "xp-line");
-  node(ex, "span", player.xp.toLocaleString("en-US") + " XP");
-  node(ex, "small", " / " + (player.level * 300).toLocaleString("en-US") + " XP");
+  node(ex, "span", String(player.xp % 300));
+  node(ex, "small", " / 300 XP");
   meter(id, player.xp % 300, 300);
   const hunter = p
     ? hunterProfile(withBaseline(state, date), date, weight)
@@ -735,7 +781,9 @@ export function progressView(c) {
     logs.map((x) => [x.date, x.weight]),
     t("kg", "กก."),
     t,
+    state.profile?.target,
   );
+  if (state.profile) c.weightLine(b);
   const h = node(main, "section", "", "panel");
   heading(h, t("Personal records", "สถิติส่วนตัว"), "status");
   // Newest first; two years of training make hundreds, so the rest opens on demand.
@@ -773,11 +821,7 @@ export function progressView(c) {
       "muted",
     );
   const d = node(main, "details");
-  node(
-    d,
-    "summary",
-    t("Evolution Engine decision history", "ประวัติการตัดสินใจของระบบ"),
-  );
+  node(d, "summary", t("How each day was planned", "ประวัติแผนของแต่ละวัน"));
   for (const x of [...(state.decisions || [])].reverse())
     node(
       d,
@@ -791,7 +835,8 @@ export function progressView(c) {
       "row",
     );
 }
-export function trend(p, points, unit, t) {
+/** @param {number} [goal] drawn as a dashed line */
+export function trend(p, points, unit, t, goal) {
   if (points.length < 2) {
     node(
       p,
@@ -810,9 +855,23 @@ export function trend(p, points, unit, t) {
     "aria-label",
     points.map(([date, n]) => date + " " + n + " " + unit).join(", "),
   );
-  const vals = points.map((x) => x[1]),
+  const vals = points.map((x) => x[1]).concat(goal ?? []),
     min = Math.min(...vals),
     max = Math.max(...vals);
+  if (goal) {
+    const line = document.createElementNS(ns, "line");
+    const y = String(70 - (60 * (goal - min)) / Math.max(1, max - min));
+    for (const [k, v] of [
+      ["x1", "4"],
+      ["x2", "476"],
+      ["y1", y],
+      ["y2", y],
+      ["stroke", "#8b8f96"],
+      ["stroke-dasharray", "5 5"],
+    ])
+      line.setAttribute(k, v);
+    svg.append(line);
+  }
   const timestamps = points.map((x) => Date.parse(x[0]));
   const path = document.createElementNS(ns, "polyline");
   path.setAttribute(
@@ -838,6 +897,13 @@ export function trend(p, points, unit, t) {
     "small",
     [points[0], points.at(-1)]
       .map(([d, v]) => dateText(d, t) + " · " + v + " " + unit)
-      .join("   →   "),
+      .join("   →   ") +
+      (goal
+        ? "   ·   " +
+          t("dashed line: goal ", "เส้นประ: เป้า ") +
+          goal +
+          " " +
+          unit
+        : ""),
   );
 }

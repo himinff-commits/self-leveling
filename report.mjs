@@ -156,14 +156,36 @@ export function sessionReport(o) {
           counted.size / 2,
       );
   const prevDate = lastLike(normal) ?? lastLike(past);
-  const prevVolume = prevDate
-    ? Math.round(
-        volumeOf(
-          past.filter((s) => s.date === prevDate && inPlan.has(s.exercise)),
-          bodyweight,
-        ),
-      )
-    : 0;
+  const before = past.filter(
+    (s) => s.date === prevDate && inPlan.has(s.exercise),
+  );
+  const prevVolume = Math.round(volumeOf(before, bodyweight));
+  // Cut short: only the sets that were done, against the same sets of that day. A twelfth
+  // of a session is not "-92 %".
+  const pairs = [...inPlan].flatMap((id) => {
+    const then = before.filter((s) => s.exercise === id);
+    return todays
+      .filter((s) => s.exercise === id)
+      .slice(0, then.length)
+      .map((s, i) => [s, then[i]]);
+  });
+  const volumeThen = volumeOf(
+    pairs.map((p) => p[1]),
+    bodyweight,
+  );
+  const volumeChange =
+    done >= planned
+      ? prevVolume
+        ? volume / prevVolume - 1
+        : null
+      : volumeThen
+        ? volumeOf(
+            pairs.map((p) => p[0]),
+            bodyweight,
+          ) /
+            volumeThen -
+          1
+        : null;
   const rirSets = todays.filter((s) => Number.isFinite(s.rir));
   const avgRir = rirSets.length
     ? rirSets.reduce((a, s) => a + s.rir, 0) / rirSets.length
@@ -223,7 +245,7 @@ export function sessionReport(o) {
     done,
     volume,
     prevVolume,
-    volumeChange: prevVolume ? volume / prevVolume - 1 : null,
+    volumeChange,
     avgRir,
     targetRir,
     rirOk,

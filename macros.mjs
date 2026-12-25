@@ -39,7 +39,7 @@ const WARN = {
   ],
   "protein-low": [
     "Protein is below 1.6 g/kg, the level research links to maximal muscle gain.",
-    "โปรตีนต่ำกว่า 1.6 g/kg ซึ่งงานวิจัยพบว่าเป็นระดับที่กล้ามโตได้เต็มที่",
+    "โปรตีนยังไม่ถึง 1.6 g/kg ระดับที่งานวิจัยพบว่ากล้ามโตได้เต็มที่",
   ],
   "cut-protein": [
     "When losing fat, more protein (about 2.2–2.4 g/kg) helps keep muscle.",

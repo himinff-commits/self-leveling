@@ -855,10 +855,86 @@ export const references = [
     applicability: "Food-library context only.",
     rules: [],
   },
+  {
+    id: "mcmaster-2013",
+    doi: "10.1007/s40279-013-0031-3",
+    url: "https://doi.org/10.1007/s40279-013-0031-3",
+    title:
+      "The Development, Retention and Decay Rates of Strength and Power in Elite Rugby Union, Rugby League and American Football: A Systematic Review",
+    year: 2013,
+    authors: "McMaster DT, Gill N, Cronin J, McGuigan M",
+    studyDesign: "Systematic review",
+    population: "Trained football and rugby players.",
+    finding:
+      "Strength held for up to about 3 weeks without training and was lost faster after that.",
+    limitation:
+      "Averages of trained athletes. No study gives the load a returning lifter should start with.",
+    confidence: "Moderate",
+    applicability: "When the app stops suggesting an old load.",
+    rules: ["training.progression"],
+    reviewedAt: "2026-12-24",
+  },
+  {
+    id: "schutz-2002",
+    doi: "10.1038/sj.ijo.0802037",
+    url: "https://doi.org/10.1038/sj.ijo.0802037",
+    title:
+      "Fat-free mass index and fat mass index percentiles in Caucasians aged 18–98 y",
+    year: 2002,
+    authors: "Schutz Y, Kyle UU, Pichard C",
+    studyDesign: "Cross-sectional reference study",
+    population: "5,635 healthy Swiss adults.",
+    finding:
+      "Young men had a median of 18.9 kg of lean mass per square metre of height, young women 15.4.",
+    limitation:
+      "Measured with bioimpedance in white adults. It describes groups, not one person’s muscle.",
+    confidence: "Moderate",
+    applicability: "Reading a woman’s estimated lean mass on a women’s scale.",
+    rules: [],
+    reviewedAt: "2026-12-24",
+  },
+  {
+    id: "heymsfield-2014",
+    doi: "10.1111/obr.12143",
+    url: "https://doi.org/10.1111/obr.12143",
+    title:
+      "Weight loss composition is one-fourth fat-free mass: a critical review and critique of this widely cited rule",
+    year: 2014,
+    authors: "Heymsfield SB et al.",
+    studyDesign: "Critical review",
+    population: "Adults losing weight by diet.",
+    finding:
+      "About a quarter of weight lost by dieting alone is usually lean tissue, and exercise changes that share.",
+    limitation:
+      "The share varies with the diet, body fat, age and training, so one number fits nobody exactly.",
+    confidence: "Moderate",
+    applicability: "Estimating body composition during fat loss.",
+    rules: [],
+    reviewedAt: "2026-12-24",
+  },
+  {
+    id: "sardeli-2018",
+    doi: "10.3390/nu10040423",
+    url: "https://doi.org/10.3390/nu10040423",
+    title:
+      "Resistance Training Prevents Muscle Loss Induced by Caloric Restriction in Obese Elderly Individuals: A Systematic Review and Meta-Analysis",
+    year: 2018,
+    authors: "Sardeli AV et al.",
+    studyDesign: "Systematic review and meta-analysis",
+    population: "Older adults with obesity in six trials.",
+    finding:
+      "Lifting while dieting prevented most of the lean mass loss seen with dieting alone.",
+    limitation:
+      "Older adults with obesity. Younger lifters may respond differently.",
+    confidence: "Moderate",
+    applicability: "Estimating body composition during fat loss.",
+    rules: [],
+    reviewedAt: "2026-12-24",
+  },
 ].map((record) => ({
+  reviewedAt: "2026-11-24",
   ...record,
   verificationStatus: "Publication record and findings checked",
-  reviewedAt: "2026-11-24",
 }));
 /** Studies to list: the ones that only serve the upper-body plan show where the plan does. */
 export const shownStudies = (list, plan) =>

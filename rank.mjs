@@ -10,6 +10,11 @@
  *   RFM = 64 − 20 × height/waist (men), 76 − 20 × height/waist (women) (Woolcott & Bergman 2018).
  * - Without waist: BF% ≈ 1.2 × BMI + 0.23 × age − 16.2 (men) / − 5.4 (women) (Deurenberg et al. 1991).
  * - Untrained men typically sit near FFMI 17–19; ~25 is the commonly cited natural ceiling.
+ * - Women carry less lean mass for their height: the median FFMI at 18–34 years is 15.4 against
+ *   18.9 for men (Schutz et al. 2002), so a woman's FFMI is read 3.5 points higher.
+ * - Losing weight without a waist measurement: the BMI formula would count half of the loss as
+ *   muscle. Dieting alone costs about a quarter (Heymsfield et al. 2014) and lifting prevents
+ *   most of that (Sardeli et al. 2018), so a tenth is assumed here (app choice).
  */
 import { estimateStrength } from "./engine.mjs";
 
@@ -180,34 +185,60 @@ export function hunterProfile(state, date, weight) {
     ? Math.max(4, (female ? 76 : 64) - (20 * p.height) / waist)
     : null;
   // Without a waist measurement, estimate body fat from BMI and age (Deurenberg et al. 1991).
-  const fatUsed =
-    fat ??
+  const fatAt = (kg) =>
     Math.max(
       8,
-      Math.min(40, 1.2 * bmi + 0.23 * (p.age || 25) - (female ? 5.4 : 16.2)),
+      Math.min(
+        40,
+        (1.2 * kg) / (h * h) + 0.23 * (p.age || 25) - (female ? 5.4 : 16.2),
+      ),
     );
+  // The heaviest weight so far; the second heaviest once there are a few, so that one
+  // mistyped entry does not set it.
+  const heavy = [
+    p.weight,
+    ...state.measures
+      .filter((m) => m.date <= date && m.weight)
+      .map((m) => m.weight),
+  ].sort((a, b) => b - a);
+  const peak = heavy.length > 2 ? heavy[1] : heavy[0];
+  const leanAt = (kg) => kg * (1 - fatAt(kg) / 100);
+  const lean0 =
+    bw < peak
+      ? Math.max(leanAt(bw), leanAt(peak) - 0.1 * (peak - bw))
+      : leanAt(bw);
+  const fatUsed = fat ?? Math.max(8, 100 * (1 - lean0 / bw));
   const ffmi = (bw * (1 - fatUsed / 100)) / (h * h);
+  // The curve and the body types below are on the men's scale.
+  const muscle = ffmi + (female ? 3.5 : 0);
   const fatLine = female ? 30 : 20;
   const physique = Math.max(
     0,
-    Math.min(100, curve(ffmi, FFMI) - Math.max(0, fatUsed - fatLine) * 1.5),
+    Math.min(100, curve(muscle, FFMI) - Math.max(0, fatUsed - fatLine) * 1.5),
   );
 
-  const total = strength === null ? physique * 0.8 : (strength + physique) / 2;
+  // Height and weight alone cannot tell muscle from fat in a heavy body: without a waist or
+  // a lift the rank stays at C or below, so the first real sets do not take a rank away.
+  const total =
+    strength !== null
+      ? (strength + physique) / 2
+      : waist
+        ? physique * 0.8
+        : Math.min(physique * 0.8, CUTS[2] - 1);
   const rank = RANKS[CUTS.filter((c) => total >= c).length];
   const lean = fatUsed < fatLine;
   const build =
-    bmi < 18.5 || (ffmi < 17.2 && lean)
+    bmi < 18.5 || (muscle < 17.2 && lean)
       ? "thin"
       : fatUsed >= fatLine + 8
         ? "heavy"
-        : fatUsed >= fatLine + 2 && ffmi < 21
+        : fatUsed >= fatLine + 2 && muscle < 21
           ? "soft"
-          : ffmi >= 23.5 && (strength ?? 0) >= 75
+          : muscle >= 23.5 && (strength ?? 0) >= 75
             ? "elite"
-            : ffmi >= 21.5
+            : muscle >= 21.5
               ? "muscular"
-              : ffmi >= 19.5 && lean
+              : muscle >= 19.5 && lean
                 ? "athletic"
                 : "average";
   return {
@@ -226,11 +257,10 @@ export function hunterProfile(state, date, weight) {
 
 export const BUILDS = {
   thin: ["Lean frame", "โครงผอม"],
-  average: ["Untrained average", "ทั่วไป ยังไม่ฝึก"],
+  average: ["Average build", "หุ่นทั่วไป"],
   soft: ["Soft build", "ตัวอวบ"],
   heavy: ["Heavy build", "ตัวใหญ่ ไขมันสูง"],
   athletic: ["Athletic", "ฟิต"],
   muscular: ["Muscular", "กล้ามชัด"],
   elite: ["Elite physique", "ระดับท็อป"],
 };
-

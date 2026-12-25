@@ -64,6 +64,7 @@ const answers = () => /** @type {any} */ (draft);
 /** Where the app is running, when that decides whether records will still be there next
  * time: "inapp" (the browser inside LINE, Instagram, Facebook), "iphone" (Safari, not yet
  * on the home screen, which keeps its records apart from the icon's), or "". */
+const inLine = () => /\bLine\//i.test(navigator.userAgent);
 function shakyHome() {
   const ua = navigator.userAgent;
   if (/\bLine\/|FBAN|FBAV|Instagram|TikTok|musical_ly/i.test(ua))
@@ -115,6 +116,26 @@ function field(parent, label, value, opts = {}) {
   if (opts.required) i.required = true;
   if (value !== null && value !== undefined) i.value = String(value);
   return i;
+}
+/** A question with few answers: every answer is a button, the chosen one is `value`. */
+function picks(parent, label, value, options) {
+  const wrap = el("div", parent, undefined, "ob-field ob-picks");
+  el("span", wrap, label);
+  const row = el("div", wrap);
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", label);
+  row.style.setProperty("--n", String(options.length));
+  const out = { value: String(value), onchange: () => {} };
+  for (const [v, text] of options) {
+    const b = button(row, text, () => {
+      out.value = v;
+      for (const x of row.children)
+        x.setAttribute("aria-pressed", String(x === b));
+      out.onchange();
+    });
+    b.setAttribute("aria-pressed", String(v === out.value));
+  }
+  return out;
 }
 const num = (i) => (i.value === "" ? null : Number(i.value));
 
@@ -176,7 +197,12 @@ export function renderOnboarding({
       label,
       () => {
         const inputs = [...body.querySelectorAll("input,select")];
-        if (!inputs.every((i) => i.reportValidity())) return;
+        const wrong = inputs.find((i) => !i.checkValidity());
+        if (wrong) {
+          wrong.closest("details")?.setAttribute("open", "");
+          wrong.reportValidity();
+          return;
+        }
         if (check && !check()) return;
         next();
       },
@@ -205,7 +231,7 @@ export function renderOnboarding({
     el(
       "p",
       body,
-      t("Will you begin the journey?", "คุณจะเริ่มการเดินทางหรือไม่?"),
+      t("Ready to level up?", "พร้อมเลเวลอัปหรือยัง"),
       "ob-center ob-question",
     );
     el(
@@ -230,14 +256,41 @@ export function renderOnboarding({
             ),
         "ob-center ob-small ob-shaky",
       );
+    if (shaky === "inapp") {
+      // LINE opens a link with this mark in the phone's own browser (LINE Developers,
+      // "Opening a URL in an external browser"). Other apps only have their own menu.
+      if (inLine()) {
+        const out = el(
+          "a",
+          body,
+          t("Open in Safari / Chrome", "เปิดใน Safari / Chrome"),
+          "ob-out",
+        );
+        out.href = location.pathname + "?openExternalBrowser=1";
+      }
+      el(
+        "p",
+        body,
+        t(
+          "Or open the menu in the corner and choose to open it in the browser.",
+          "หรือกดเมนูที่มุมจอ แล้วเลือกเปิดในเบราว์เซอร์",
+        ).slice(inLine() ? 0 : t("Or ", "หรือ").length),
+        "ob-center ob-small muted",
+      );
+    }
     const choice = el("div", body, undefined, "ob-yesno");
-    button(choice, t("Accept", "ยอมรับ"), () => go(1), "primary");
+    button(
+      choice,
+      t("Accept", "ยอมรับ"),
+      () => go(1),
+      shaky === "inapp" ? "" : "primary",
+    );
     const reply = el("p", body, "", "ob-center ob-small ob-refuse");
     reply.setAttribute("aria-live", "polite");
     const decline = button(choice, t("Decline", "ปฏิเสธ"), () => {
       reply.textContent = t(
-        "Declining is not an option. The journey is waiting for you.",
-        "การปฏิเสธไม่ใช่ทางเลือก การเดินทางกำลังรอคุณอยู่",
+        "The system does not take no for an answer.",
+        "ระบบไม่รับคำปฏิเสธ กดยอมรับแล้วไปต่อ",
       );
       win.classList.remove("ob-shake");
       void win.clientWidth;
@@ -262,6 +315,16 @@ export function renderOnboarding({
       }, 1300);
     }
     introDone = true;
+    // Both languages are always in sight, each in its own name.
+    const langs = el("div", root, undefined, "ob-lang");
+    root.prepend(langs);
+    for (const [name, on] of [
+      ["ไทย", state.lang === "th"],
+      ["English", state.lang !== "th"],
+    ]) {
+      const b = button(langs, String(name), () => on || toggleLang());
+      b.setAttribute("aria-pressed", String(on));
+    }
     const extra = el("div", root, undefined, "ob-extra");
     const restoreLabel = el("label", extra, undefined, "ob-file");
     el(
@@ -273,7 +336,6 @@ export function renderOnboarding({
     file.type = "file";
     file.accept = ".json,application/json";
     file.onchange = () => file.files.length && restore(file.files[0]);
-    button(extra, t("ไทย", "English"), toggleLang, "ob-link");
     button(
       extra,
       t("Set up manually in Settings", "ตั้งค่าเองแบบละเอียด"),
@@ -299,16 +361,14 @@ export function renderOnboarding({
       max: 99,
       required: true,
     });
-    const sex = field(
+    const sex = picks(
       g,
-      t("Sex (energy equation)", "เพศ (สูตรพลังงาน)"),
+      t("Sex (for calories and rank)", "เพศ (ใช้คิดแคลกับแรงก์)"),
       draft.sex,
-      {
-        select: [
-          ["male", t("Male", "ชาย")],
-          ["female", t("Female", "หญิง")],
-        ],
-      },
+      [
+        ["male", t("Male", "ชาย")],
+        ["female", t("Female", "หญิง")],
+      ],
     );
     const height = field(g, t("Height (cm)", "ส่วนสูง (ซม.)"), draft.height, {
       min: 100,
@@ -402,7 +462,7 @@ export function renderOnboarding({
       "p",
       body,
       t(
-        "Next you choose how many days a week you can train. Your weekly plan follows that number, and you can move training days later in Settings.",
+        "Next: how many days a week can you train? Your plan is built around that. You can move days later in Settings.",
         "หน้าถัดไปจะถามว่าเข้ายิมได้กี่วันต่อสัปดาห์ ตารางจะจัดตามจำนวนวันนั้น และย้ายวันฝึกทีหลังได้ที่หน้าตั้งค่า",
       ),
       "muted ob-small",
@@ -495,16 +555,11 @@ export function renderOnboarding({
         "ยกของ งานแรง เล่นกีฬา",
       ],
     ]);
-    const days = field(
+    const days = picks(
       body,
       t("Gym days per week", "เข้ายิมกี่วันต่อสัปดาห์"),
       draft.days,
-      {
-        select: [0, 1, 2, 3, 4, 5, 6, 7].map((d) => [
-          String(d),
-          d + " " + t("days", "วัน"),
-        ]),
-      },
+      [0, 1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), String(d)]),
     );
     const planNote = [
       t(
@@ -532,8 +587,8 @@ export function renderOnboarding({
         "5 วัน: บน/ล่าง และอีก 1 วันเน้นกล้ามเป้าหมายของโปรเจกต์",
       ),
       t(
-        "6 days: upper/lower plus two focus days.",
-        "6 วัน: บน/ล่าง และวันเน้นเป้าหมายอีก 2 วัน",
+        "6 days: upper and lower body in turn, plus one focus day.",
+        "6 วัน: สลับช่วงบนกับช่วงล่าง และอีก 1 วันเน้นกล้ามเป้าหมาย",
       ),
       t(
         "7 days: the 6-day plan. Keep at least one full rest day to recover.",
@@ -548,7 +603,7 @@ export function renderOnboarding({
     updateDays();
     choose("level", t("How long have you trained?", "เล่นเวทมานานแค่ไหน"), [
       ["beginner", "Beginner", "มือใหม่", "under 1 year", "ไม่ถึง 1 ปี"],
-      ["intermediate", "Intermediate", "กลาง", "1–3 years", "1–3 ปี"],
+      ["intermediate", "Regular", "กลาง", "1–3 years", "1–3 ปี"],
       ["advanced", "Advanced", "นาน", "3+ years", "3 ปีขึ้นไป"],
     ]);
     keep = () => {
@@ -586,8 +641,8 @@ export function renderOnboarding({
       "p",
       body,
       t(
-        "The system calculated your starting targets. Adjust any value.",
-        "ระบบคำนวณค่าเริ่มต้นจากข้อมูลของคุณแล้ว แก้ได้ทุกช่อง",
+        "Worked out from your answers. If it looks right, just go on.",
+        "คิดจากคำตอบของคุณแล้ว ถ้าดูโอเคก็กดถัดไปได้เลย",
       ),
       "muted",
     );
@@ -616,9 +671,18 @@ export function renderOnboarding({
         "muted",
       );
     const recKcal = el("span", rec, "", "ob-chosen");
+    const pace = el("p", rec, "", "ob-pace");
+    const split = el("p", rec, "", "ob-split");
+    // Everything below is for players who want other numbers.
+    const more = el("details", body, undefined, "ob-more");
+    el(
+      "summary",
+      more,
+      t("Change calories, protein, carbs, fat", "ปรับแคล โปรตีน คาร์บ ไขมันเอง"),
+    );
     el(
       "p",
-      rec,
+      more,
       t(
         "kcal is the energy in food. Your body uses about " +
           burn.toLocaleString() +
@@ -641,8 +705,8 @@ export function renderOnboarding({
           draft.days +
           " วัน)",
       ),
+      "muted ob-small",
     );
-    const pace = el("p", rec, "", "ob-pace");
     const fmtMonth = (weeks) => {
       const when = new Date();
       when.setDate(when.getDate() + weeks * 7);
@@ -652,7 +716,7 @@ export function renderOnboarding({
       }).format(when);
     };
     const meals = el("p", rec, "", "muted");
-    const g = el("div", body, undefined, "ob-grid");
+    const g = el("div", more, undefined, "ob-grid");
     const kcal = field(
       g,
       t("Energy (kcal/day)", "พลังงาน (kcal/วัน)"),
@@ -663,7 +727,31 @@ export function renderOnboarding({
         required: true,
       },
     );
-    const macros = macroPicker(body, {
+    /** @type {ReturnType<typeof macroPicker> | undefined} */
+    let macros;
+    const grams = () => {
+      const x = macros?.get().split;
+      split.textContent =
+        x && num(kcal) > 0
+          ? t(
+              "Protein " +
+                x.protein +
+                " g · carbs " +
+                x.carbs +
+                " g · fat " +
+                x.fat +
+                " g",
+              "โปรตีน " +
+                x.protein +
+                " ก. · คาร์บ " +
+                x.carbs +
+                " ก. · ไขมัน " +
+                x.fat +
+                " ก.",
+            )
+          : "";
+    };
+    macros = macroPicker(more, {
       t,
       weight: draft.weight,
       goal: draft.goal,
@@ -676,8 +764,10 @@ export function renderOnboarding({
               proteinPerKg: draft.proteinPerKg,
               fat: draft.fat,
             },
+      onChange: () => grams(),
     });
-    const table = el("div", body, undefined, "ob-calc");
+    grams();
+    const table = el("div", more, undefined, "ob-calc");
     const line = (label, value) => {
       const r = el("div", table);
       el("span", r, label);
@@ -693,7 +783,7 @@ export function renderOnboarding({
           "กรอกแคลต่อวันเพื่อดูว่าน้ำหนักจะเปลี่ยนเร็วแค่ไหน",
         );
         pace.classList.remove("warn");
-        meals.textContent = "";
+        meals.textContent = split.textContent = "";
         macros?.refresh();
         return;
       }
@@ -801,18 +891,18 @@ export function renderOnboarding({
             );
     el(
       "p",
-      body,
+      more,
       t(
         "Resting energy (Mifflin–St Jeor) × " +
           s.activity +
           " for your activity" +
           shiftText +
           " This formula is usually within about ±10–15% of your real burn, so treat it as a starting point: if your 7-day average weight does not move as planned after 2–3 weeks, adjust by 100–200 kcal.",
-        "พลังงานขณะพัก (สูตร Mifflin–St Jeor) × " +
+        "คิดจากพลังงานขณะพัก (สูตร Mifflin–St Jeor) × " +
           s.activity +
-          " ตามกิจกรรมของคุณ" +
+          " ตามกิจกรรม" +
           shiftText +
-          " สูตรนี้มักคลาดจากที่ร่างกายใช้จริงราว ±10–15% ให้ใช้เป็นจุดเริ่มต้น ถ้าผ่านไป 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่เป็นตามแผน ให้ปรับขึ้นหรือลง 100–200 kcal",
+          " สูตรคลาดได้ราว ±10–15% เริ่มจากเลขนี้ก่อน ถ้า 2–3 สัปดาห์แล้วน้ำหนักเฉลี่ย 7 วันไม่ไปตามแผน ค่อยปรับ 100–200 kcal",
       ),
       "muted ob-small",
     );
@@ -849,15 +939,10 @@ export function renderOnboarding({
     el(
       "p",
       body,
-      draft.days > 0 && draft.days < 4
-        ? t(
-            "Choose the physique you are building. With 1–3 gym days you train the whole body; its focus muscles come in from 4 days.",
-            "เลือกหุ่นที่อยากเป็น เข้ายิม 1–3 วันจะได้ฝึกทั้งตัว จุดเน้นของหุ่นเริ่มเมื่อเข้ายิม 4 วันขึ้นไป",
-          )
-        : t(
-            "Choose the physique you are building. Training days follow it.",
-            "เลือกหุ่นที่อยากเป็น ตารางฝึกจะเน้นตามนี้",
-          ),
+      t(
+        "Choose the physique you are building. Training days follow it.",
+        "เลือกหุ่นที่อยากเป็น ตารางฝึกจะเน้นตามนี้",
+      ),
       "muted",
     );
     const grid = el("div", body, undefined, "ob-class");
@@ -897,17 +982,22 @@ export function renderOnboarding({
       "p",
       body,
       t(
-        "What can you lift today? Skip anything you have not tested.",
-        "วันนี้ยกได้เท่าไร ท่าไหนยังไม่เคยลองให้เว้นไว้",
+        "The most you can lift once (1RM). Never tried? Leave it empty: the app finds out from the sets you log.",
+        "น้ำหนักมากสุดที่ยกได้ครั้งเดียว (1RM) ไม่เคยลองก็เว้นไว้ แอปจะดูจากเซตที่บันทึกเอง",
       ),
       "muted",
     );
     const g = el("div", body, undefined, "ob-grid");
     const lifts = [
-      ["bench-press", t("Bench press 1RM (kg)", "เบนช์เพรส 1RM (กก.)"), 1, 500],
-      ["squat", t("Squat 1RM (kg)", "สควอต 1RM (กก.)"), 1, 500],
-      ["deadlift", t("Deadlift 1RM (kg)", "เดดลิฟต์ 1RM (กก.)"), 1, 500],
-      ["pull-up", t("Pull-ups (max reps)", "ดึงข้อ (ครั้ง)"), 1, 100],
+      [
+        "bench-press",
+        t("Bench press 1RM (kg)", "เบนช์เพรส มากสุด (กก.)"),
+        1,
+        500,
+      ],
+      ["squat", t("Squat 1RM (kg)", "สควอต มากสุด (กก.)"), 1, 500],
+      ["deadlift", t("Deadlift 1RM (kg)", "เดดลิฟต์ มากสุด (กก.)"), 1, 500],
+      ["pull-up", t("Pull-ups (max reps)", "ดึงข้อ มากสุด (ครั้ง)"), 1, 100],
     ].map(([id, label, min, max]) => [
       id,
       field(g, label, draft.lifts[id], {
@@ -929,7 +1019,7 @@ export function renderOnboarding({
           error.textContent = explain(e);
         }
       },
-      t("Finish assessment", "ประเมินผล"),
+      t("See my rank", "ดูแรงก์ของฉัน"),
     );
   }
 
@@ -1009,7 +1099,7 @@ export function renderOnboarding({
           " · " +
           t("Strength", "แรง") +
           " " +
-          (hunter.strength ?? "—") +
+          (hunter.strength ?? t("not measured", "ยังไม่ได้วัด")) +
           " · " +
           t("Physique", "รูปร่าง") +
           " " +
@@ -1019,10 +1109,15 @@ export function renderOnboarding({
     el(
       "p",
       box,
-      t(
-        "Log real working sets to rise. Your baseline only sets the starting rank.",
-        "บันทึกเซตจริงเพื่อเลื่อนแรงก์ ค่าเริ่มต้นใช้กำหนดแรงก์แรกเท่านั้น",
-      ),
+      hunter?.strength == null
+        ? t(
+            "This rank is read from your build alone. It moves up or down once you log your lifts.",
+            "แรงก์นี้ดูจากหุ่นอย่างเดียว พอบันทึกเซตจริงแล้วจะขึ้นหรือลงตามแรงของคุณ",
+          )
+        : t(
+            "Log real working sets to rise. Your baseline only sets the starting rank.",
+            "บันทึกเซตจริงเพื่อเลื่อนแรงก์ ค่าเริ่มต้นใช้กำหนดแรงก์แรกเท่านั้น",
+          ),
       "ob-center ob-small muted",
     );
     const enter = button(
@@ -1037,5 +1132,8 @@ export function renderOnboarding({
     enter.focus();
   }
 
-  root.querySelector("input,button.primary")?.focus();
+  // On a phone, focusing a field opens the keyboard over the window before it is read.
+  if (matchMedia("(pointer: coarse)").matches)
+    root.querySelector("button.primary")?.focus({ preventScroll: true });
+  else root.querySelector("input,button.primary")?.focus();
 }
